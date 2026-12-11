@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0284c7">
+  <title>ReiseCockpit – Datenschutz &amp; Rechtliches</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #0284c7;
+      --warn-bg: #fef3c7;
+      --warn-border: #f59e0b;
+      --warn-text: #92400e;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #0f172a;
+        --card: #1e293b;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --border: #334155;
+        --primary: #38bdf8;
+        --warn-bg: rgba(245, 158, 11, 0.16);
+        --warn-border: #f59e0b;
+        --warn-text: #fde68a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      background: linear-gradient(135deg, #0f4c81, #0284c7);
+      color: #fff;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 10;
+    }
+    .back-btn {
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: var(--primary);
+    }
+    .card p, .card ul {
+      margin: 0 0 8px;
+      color: var(--text);
+    }
+    .card ul {
+      padding-left: 20px;
+    }
+    .card li {
+      margin-bottom: 4px;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .warn-box {
+      background: var(--warn-bg);
+      border-left: 4px solid var(--warn-border);
+      color: var(--warn-text);
+      padding: 12px 14px;
+      border-radius: 10px;
+      font-size: 13.5px;
+    }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <button type="button" class="back-btn" id="btn-back">← Zurück</button>
+    <h1>Datenschutz &amp; Rechtliches</h1>
+  </header>
+
+  <main>
+    <div class="warn-box">
+      <strong>Hinweis vor Play-Store-Veröffentlichung:</strong> Bitte ersetze die mit <code>[PLATZHALTER]</code> markierten Anbieter- und Kontaktdaten durch deine echten Angaben und stelle diese Datenschutzerklärung zusätzlich unter einer öffentlichen HTTPS-URL für die Google Play Console bereit.
+    </div>
+
+    <section class="card">
+      <h2>1. Grundsatz: Offline-First &amp; lokale Speicherung</h2>
+      <p>
+        <strong>ReiseCockpit</strong> (inkl. Teilnehmer-Modus) arbeitet nach dem Prinzip <em>Offline-First</em>.
+        Alle von dir eingegebenen Reisedaten, Teilnehmernamen, Ausgaben, Belegfotos, Dokumente und Einstellungen werden
+        ausschließlich <strong>lokal auf deinem Gerät</strong> gespeichert (WebView-Speicher: <code>localStorage</code> und <code>IndexedDB</code>).
+      </p>
+      <p>
+        Es findet <strong>keine</strong> automatische Übertragung auf Server des Anbieters, kein Tracking, keine Werbung und keine Analyse-Telemetrie statt.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>2. Berechtigungen &amp; Gerätefunktionen</h2>
+      <ul>
+        <li><strong>Kamera &amp; Fotos (Beleg-Scanner):</strong> Wird nur auf deine aktive Aktion hin genutzt, um Belegfotos aufzunehmen oder aus der Galerie auszuwählen. Die Texterkennung (OCR) erfolgt über Google ML Kit direkt auf dem Gerät.</li>
+        <li><strong>Standort / GPS (optional im Teilnehmer-Modus):</strong> Wird ausschließlich dann abgefragt, wenn du aktiv eine Standort-Funktion nutzt (z. B. Notruf-Standortanzeige oder Positions-Teilen). Standortdaten werden nicht dauerhaft gespeichert und nicht an den Anbieter übertragen.</li>
+        <li><strong>Dateizugriff (Export/Import &amp; Teilen):</strong> Erfolgt ausschließlich über die nativen Android-Systemdialoge, wenn du ein Backup speicherst, eine Reisedatei importierst oder eine Abrechnung per E-Mail/Messenger teilst.</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>3. Optionale Cloud-Synchronisation (Supabase · EU-Frankfurt)</h2>
+      <p>
+        Die Nutzung der Cloud-Synchronisation ist vollständig <strong>freiwillig</strong>. Ohne Anmeldung bleiben alle Daten ausschließlich lokal auf deinem Gerät.
+      </p>
+      <ul>
+        <li><strong>Anmeldung:</strong> Für den Cloud-Sync meldest du dich mit deiner E-Mail-Adresse (6-stelliger Einmalcode) an. Deine E-Mail-Adresse wird ausschließlich zur Authentifizierung gespeichert.</li>
+        <li><strong>Daten &amp; Speicherung:</strong> Synchronisierte Reisedaten, Teilnehmer-Zuarbeiten und hochgeladene Belegfotos/Dokumente werden verschlüsselt (HTTPS/TLS bei Übertragung, serverseitige Verschlüsselung im Ruhezustand) bei unserem Auftragsverarbeiter <strong>Supabase</strong> (Rechenzentrum EU-Frankfurt) gespeichert.</li>
+        <li><strong>Zugriffsschutz (Row Level Security):</strong> Nur Mitglieder einer Reise können deren Daten abrufen. Schreibrechte auf den Hauptstand liegen ausschließlich beim jeweiligen Reiseleiter; Teilnehmer können nur eigene Zuarbeiten einreichen.</li>
+        <li><strong>Konto- &amp; Datenlöschung:</strong> Du kannst dein Cloud-Konto sowie alle zugehörigen Cloud-Daten jederzeit direkt in der App über <em>„🗑️ Cloud-Konto löschen“</em> vollständig entfernen (alternativ über die Web-Anfrage unter <code>[PLATZHALTER: https://deinedomain.de/konto-loeschen]</code>).</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>4. Weitere optionale Internetverbindungen</h2>
+      <p>Die App benötigt grundsätzlich keine Internetverbindung. Externe Verbindungen entstehen nur, wenn du aktiv bestimmte Funktionen auslöst:</p>
+      <ul>
+        <li><strong>Wechselkurs-Abruf (optional):</strong> Beim manuellen Aktualisieren von Wechselkursen ruft die App öffentliche Kursdaten von <code>api.frankfurter.dev</code> bzw. <code>open.er-api.com</code> ab. Dabei wird technisch bedingt deine IP-Adresse an den jeweiligen Dienst übermittelt; es werden keine persönlichen Reisedaten übertragen.</li>
+        <li><strong>Externe Links:</strong> Tippst du auf Karten-, Airline-, Telefon- oder E-Mail-Links, öffnet Android die jeweilige externe App (z. B. Browser, Google Maps, Telefon- oder E-Mail-App).</li>
+      </ul>
+    </section>
+
+    <section class="card">
+      <h2>5. Datenlöschung &amp; Deine Rechte</h2>
+      <p>
+        Da alle Daten ausschließlich lokal auf deinem Gerät liegen, hast du jederzeit die volle Kontrolle:
+        Du kannst einzelne Reisen, Belege oder alle Daten direkt in der App löschen oder durch das Entfernen der App-Daten / Deinstallieren der App vollständig vom Gerät entfernen.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>6. Wichtiger Hinweis zur Notruf- &amp; Positionsfunktion</h2>
+      <p>
+        Die im Teilnehmer-Modus enthaltenen Notfall- und Standort-Werkzeuge dienen ausschließlich als unverbindliche Orientierungs- und Informationshilfe.
+        <strong>ReiseCockpit ist kein offizieller Notrufdienst</strong> und kann bei fehlendem Mobilfunk- oder GPS-Empfang nicht zuverlässig funktionieren. Wähle im akuten Notfall immer direkt die örtliche Notrufnummer (z. B. <strong>112</strong>).
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>7. Impressum / Verantwortlicher (DDG / DSGVO)</h2>
+      <p>
+        <strong>[PLATZHALTER: Vor- und Nachname / Firma]</strong><br>
+        [PLATZHALTER: Straße Hausnummer]<br>
+        [PLATZHALTER: PLZ Ort, Deutschland]<br>
+        E-Mail: <a href="mailto:kontakt@beispiel.de">[PLATZHALTER: deine-kontakt@email.de]</a>
+      </p>
+      <p class="muted">Stand: Dezember 2026 · App-Paket: <code>de.reisecockpit.app</code></p>
+    </section>
+  </main>
+
+  <script>
+    document.getElementById('btn-back').addEventListener('click', function () {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.location.href = './index.html?choose=1';
+      }
+    });
+  </script>
+</body>
+</html>
