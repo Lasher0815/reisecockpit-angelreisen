@@ -32448,7 +32448,7 @@ async function initApp() {
 }
 
 window.__ReiseCockpitApi = {
-  exportStateJson: () => buildExportPayload().state,
+  exportStateJson: () => buildExportPayload(),
   applyRemoteState: (remoteState) => {
     applyParsedToState(remoteState);
     sanitizeState();
