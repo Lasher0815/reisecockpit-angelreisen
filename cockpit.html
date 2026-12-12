@@ -3446,6 +3446,9 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
       <button type="button" class="icon-btn" id="header-undo-btn" data-action="undo-last-action" aria-label="Letzte Aktion rückgängig machen" title="Letzte Aktion rückgängig machen" disabled>
         <svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
       </button>
+      <button type="button" class="icon-btn hidden" id="header-pro-btn" data-action="open-pro-modal" aria-label="Reiseleiter Pro freischalten" title="Reiseleiter Pro (Einmalkauf)" style="width:auto; padding:0 10px; gap:4px; background:linear-gradient(135deg,#f59e0b,#d97706); color:#fff; border-color:rgba(255,255,255,0.35); font-weight:800; font-size:12.5px; white-space:nowrap;">
+        <span aria-hidden="true">⭐</span><span>Pro</span>
+      </button>
       <button type="button" class="icon-btn" id="header-cloud-sync-btn" data-action="goto-cloud-sync" aria-label="Reise-Cloud-Sync öffnen" title="Reise-Cloud-Sync" style="position:relative;">
         <span aria-hidden="true" style="font-size:17px; line-height:1;">☁️</span>
         <span id="header-cloud-sync-badge" class="hidden" style="position:absolute; top:-4px; right:-4px; min-width:17px; height:17px; padding:0 4px; border-radius:999px; background:#ef4444; color:#fff; font-size:10px; font-weight:800; line-height:17px; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,0.3);"></span>
@@ -31120,6 +31123,15 @@ function bindEvents() {
       case 'ob-set-leader': setOnboardingLeader(d.name); break;
       case 'ob-select-currency': selectOnboardingCurrency(d.code || ''); break;
       case 'ob-import-backup': triggerImportFile(); break;
+      case 'open-pro-modal':
+        toggleHeaderMenu(false);
+        if (window.__ReiseCockpitCloudUi && typeof window.__ReiseCockpitCloudUi.openProModal === 'function') {
+          window.__ReiseCockpitCloudUi.openProModal();
+        } else {
+          switchMainTab('manage');
+          switchManageSubTab('backup');
+        }
+        break;
       case 'goto-cloud-sync':
         toggleHeaderMenu(false);
         switchMainTab('manage');

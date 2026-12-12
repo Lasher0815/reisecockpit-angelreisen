@@ -415,6 +415,44 @@
     return await res.json();
   }
 
+  async function getMyEntitlementStatus() {
+    try {
+      const res = await authedFetch('/rest/v1/rpc/get_my_entitlement_status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+      const data = await res.json();
+      if (data && typeof data === 'object') return data;
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (!msg.includes('get_my_entitlement_status') && !msg.includes('404')) {
+        throw err;
+      }
+    }
+    return {
+      paywall_enabled: false,
+      product_id: 'leader_pro_lifetime',
+      has_leader_pro: false,
+      can_use_leader_cloud: true,
+      plan: null,
+      purchased_at: null
+    };
+  }
+
+  async function verifyPlayPurchase({ productId, purchaseToken, orderId }) {
+    const res = await authedFetch('/functions/v1/verify-play-purchase', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        productId: String(productId || 'leader_pro_lifetime'),
+        purchaseToken: String(purchaseToken || ''),
+        orderId: String(orderId || '')
+      })
+    });
+    return await res.json();
+  }
+
   async function listStorageFolder(prefix) {
     const res = await authedFetch(`/storage/v1/object/list/${STORAGE_BUCKET}`, {
       method: 'POST',
@@ -692,6 +730,8 @@
     updateTrip,
     getTrip,
     getTripSyncStatus,
+    getMyEntitlementStatus,
+    verifyPlayPurchase,
     deleteTrip,
     createInvite,
     listInvites,

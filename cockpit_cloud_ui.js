@@ -4,6 +4,59 @@
 
   const SCOPE = 'cockpit';
   const PENDING_OTP_KEY = 'reisecockpit_sb_pending_otp_v1';
+  const DEBUG_BILLING_KEY = 'reisecockpit_debug_billing_v1';
+  const PENDING_PURCHASE_KEY = 'reisecockpit_pending_play_purchase_v1';
+
+  function loadPendingPlayPurchase() {
+    try {
+      const raw = localStorage.getItem(PENDING_PURCHASE_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw);
+      return parsed && parsed.purchaseToken ? parsed : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function savePendingPlayPurchase(purchase) {
+    try {
+      if (!purchase) localStorage.removeItem(PENDING_PURCHASE_KEY);
+      else localStorage.setItem(PENDING_PURCHASE_KEY, JSON.stringify(purchase));
+    } catch (_) {}
+  }
+
+  function isDebugApk() {
+    try {
+      return Boolean(window.AndroidBridge && typeof window.AndroidBridge.isDebugBuild === 'function' && window.AndroidBridge.isDebugBuild());
+    } catch (_) {
+      return false;
+    }
+  }
+
+  function loadDebugBillingState() {
+    if (!isDebugApk()) return { forcePaywall: false, simulatedPro: false };
+    try {
+      const raw = localStorage.getItem(DEBUG_BILLING_KEY);
+      if (!raw) return { forcePaywall: true, simulatedPro: false };
+      const parsed = JSON.parse(raw);
+      return {
+        forcePaywall: parsed.forcePaywall !== false,
+        simulatedPro: Boolean(parsed.simulatedPro)
+      };
+    } catch (_) {
+      return { forcePaywall: true, simulatedPro: false };
+    }
+  }
+
+  function saveDebugBillingState(st) {
+    if (!isDebugApk()) return;
+    try {
+      localStorage.setItem(DEBUG_BILLING_KEY, JSON.stringify({
+        forcePaywall: Boolean(st.forcePaywall),
+        simulatedPro: Boolean(st.simulatedPro)
+      }));
+    } catch (_) {}
+  }
 
   function loadPendingOtpEmail() {
     try {
@@ -42,9 +95,170 @@
     remoteRevision: 0,
     pendingSubsCount: 0,
     lastStatusCheckMs: 0,
+    entitlement: {
+      paywall_enabled: false,
+      product_id: 'leader_pro_lifetime',
+      has_leader_pro: false,
+      can_use_leader_cloud: true
+    },
+    playProductPrice: '',
+    debugBilling: loadDebugBillingState(),
     statusMsg: initialPendingEmail ? `📧 Anmeldecode wurde an ${initialPendingEmail} gesendet – bitte Code eingeben.` : '',
     statusTone: initialPendingEmail ? 'ok' : ''
   };
+
+  function isPaywallActive() {
+    return Boolean(uiState.entitlement?.paywall_enabled || (isDebugApk() && uiState.debugBilling?.forcePaywall));
+  }
+
+  function hasLeaderPro() {
+    return Boolean(
+      uiState.entitlement?.has_leader_pro
+      || loadPendingPlayPurchase()
+      || (isDebugApk() && uiState.debugBilling?.simulatedPro)
+    );
+  }
+
+  function canUseLeaderCloud() {
+    return !isPaywallActive() || hasLeaderPro();
+  }
+
+  function updateProHeaderButton() {
+    const proBtn = document.getElementById('header-pro-btn');
+    if (!proBtn) return;
+    const show = isPaywallActive() && !hasLeaderPro();
+    proBtn.classList.toggle('hidden', !show);
+  }
+
+  function triggerPlayPurchase() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.purchaseLeaderPro === 'function') {
+      setStatus('⏳ Öffne Google Play Kauf-Dialog…', 'ok');
+      window.AndroidBridge.purchaseLeaderPro();
+    } else {
+      setStatus('ℹ️ Der Einmalkauf „Reiseleiter Pro“ erfolgt direkt in der Android-App über Google Play.', 'ok');
+      toast('ℹ️ Kauf erfolgt in der Android-App über Google Play');
+    }
+  }
+
+  function triggerPlayRestore() {
+    if (window.AndroidBridge && typeof window.AndroidBridge.restoreLeaderProPurchases === 'function') {
+      setStatus('🔄 Prüfe bestehende Google-Play-Käufe…', 'ok');
+      window.AndroidBridge.restoreLeaderProPurchases();
+    } else {
+      withBusy(async () => {
+        await refreshCloudMeta();
+        toast(hasLeaderPro() ? '⭐ Reiseleiter Pro aktiv ✓' : 'Kein Pro-Kauf gefunden');
+      });
+    }
+  }
+
+  function closeProModal() {
+    const overlay = document.getElementById('rc-pro-modal');
+    if (overlay) overlay.classList.remove('active', 'open');
+  }
+
+  function renderProModalContent() {
+    let overlay = document.getElementById('rc-pro-modal');
+    if (!overlay) {
+      overlay = document.createElement('div');
+      overlay.id = 'rc-pro-modal';
+      overlay.className = 'modal-overlay';
+      overlay.addEventListener('click', (e) => {
+        if (e.target === overlay) closeProModal();
+      });
+      document.body.appendChild(overlay);
+    }
+
+    const priceLabel = uiState.playProductPrice ? ` – ${esc(uiState.playProductPrice)}` : '';
+    const proActive = hasLeaderPro();
+    const debugSection = isDebugApk() ? `
+      <div style="margin-top:12px; padding:10px; border:1px dashed #f59e0b; border-radius:10px; background:rgba(245,158,11,0.08);">
+        <div style="font-size:12px; font-weight:800; margin-bottom:6px;">🧪 Debug-Test (nur in Debug-APK)</div>
+        <div class="grid-2">
+          <button type="button" class="btn btn-secondary btn-xs" id="rc-pro-modal-debug-buy">
+            ${uiState.debugBilling.simulatedPro ? '🔄 Testkauf zurücksetzen' : '🧪 Testkauf simulieren'}
+          </button>
+          <button type="button" class="btn btn-secondary btn-xs" id="rc-pro-modal-debug-lock">
+            ${uiState.debugBilling.forcePaywall ? '🔒 Sperre: AN' : '🔓 Sperre: AUS'}
+          </button>
+        </div>
+      </div>
+    ` : '';
+
+    overlay.innerHTML = `
+      <div class="modal-box" style="max-width:440px; width:calc(100% - 24px); padding:0; overflow:hidden;">
+        <div style="background:linear-gradient(135deg,#0f4c81 0%,#0284c7 65%,#f59e0b 145%); color:#fff; padding:18px 18px 16px; position:relative;">
+          <button type="button" id="rc-pro-modal-close" aria-label="Schließen" style="position:absolute; top:12px; right:12px; background:rgba(255,255,255,0.2); border:none; color:#fff; width:30px; height:30px; border-radius:999px; font-size:15px; font-weight:800; cursor:pointer;">✕</button>
+          <div style="font-size:12px; font-weight:800; letter-spacing:0.06em; text-transform:uppercase; opacity:0.9;">ReiseCockpit Angelreisen</div>
+          <h2 style="margin:4px 0 4px; font-size:21px; font-weight:800; color:#fff;">⭐ Reiseleiter Pro</h2>
+          <p style="margin:0; font-size:13.5px; color:rgba(255,255,255,0.92);">Einmal zahlen, dauerhaft nutzen – kein Abo!</p>
+        </div>
+        <div style="padding:16px 18px 18px;">
+          ${proActive ? `
+            <div class="rc-cloud-banner" style="margin-bottom:12px;">
+              ⭐ <strong>Reiseleiter Pro ist bereits aktiv!</strong> Du kannst den Cloud-Sync und Einladungscodes uneingeschränkt nutzen.
+            </div>
+          ` : `
+            <ul style="list-style:none; margin:0 0 14px; padding:0; display:flex; flex-direction:column; gap:8px; font-size:13.5px;">
+              <li>✅ <strong>Cloud-Sync für deine Reisen</strong> – sicher auf EU-Servern in Frankfurt</li>
+              <li>✅ <strong>Alle Teilnehmer kostenlos einladen</strong> – Mitreisende zahlen <strong>0 €</strong></li>
+              <li>✅ <strong>Belegfotos, PDFs &amp; Zuarbeiten</strong> live mit der Gruppe abgleichen</li>
+              <li>✅ <strong>Einmalkauf statt Abo</strong> – keine laufenden Gebühren, jederzeit wiederherstellbar</li>
+            </ul>
+            <button type="button" id="rc-pro-modal-buy" class="btn btn-primary" style="width:100%; padding:13px 16px; font-size:15px; font-weight:800; background:linear-gradient(135deg,#f59e0b,#d97706); border:none; color:#fff; margin-bottom:8px;">
+              ⭐ Jetzt einmalig freischalten${priceLabel}
+            </button>
+            <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-top:4px;">
+              <button type="button" id="rc-pro-modal-restore" class="btn btn-secondary btn-xs" style="flex:1;">🔄 Kauf wiederherstellen</button>
+              <button type="button" id="rc-pro-modal-later" class="btn btn-secondary btn-xs" style="flex:1;">Weiter kostenlos offline</button>
+            </div>
+            <p class="muted-xs" style="margin:10px 0 0; text-align:center;">
+              Bezahlung sicher über Google Play · Offline-Modus bleibt dauerhaft kostenlos.
+            </p>
+          `}
+          ${debugSection}
+        </div>
+      </div>
+    `;
+
+    overlay.querySelector('#rc-pro-modal-close')?.addEventListener('click', closeProModal);
+    overlay.querySelector('#rc-pro-modal-later')?.addEventListener('click', closeProModal);
+    overlay.querySelector('#rc-pro-modal-buy')?.addEventListener('click', () => {
+      triggerPlayPurchase();
+    });
+    overlay.querySelector('#rc-pro-modal-restore')?.addEventListener('click', () => {
+      triggerPlayRestore();
+    });
+    overlay.querySelector('#rc-pro-modal-debug-buy')?.addEventListener('click', () => {
+      if (!isDebugApk()) return;
+      uiState.debugBilling.simulatedPro = !uiState.debugBilling.simulatedPro;
+      saveDebugBillingState(uiState.debugBilling);
+      renderPanel();
+      updateProHeaderButton();
+      if (uiState.debugBilling.simulatedPro) {
+        closeProModal();
+        toast('⭐ Debug-Testkauf erfolgreich – Pro freigeschaltet ✓');
+      } else {
+        renderProModalContent();
+        toast('🔄 Testkauf zurückgesetzt');
+      }
+    });
+    overlay.querySelector('#rc-pro-modal-debug-lock')?.addEventListener('click', () => {
+      if (!isDebugApk()) return;
+      uiState.debugBilling.forcePaywall = !uiState.debugBilling.forcePaywall;
+      saveDebugBillingState(uiState.debugBilling);
+      renderPanel();
+      updateProHeaderButton();
+      renderProModalContent();
+      toast(uiState.debugBilling.forcePaywall ? '🔒 Debug-Sperre AN' : '🔓 Debug-Sperre AUS');
+    });
+  }
+
+  function openProModal() {
+    renderProModalContent();
+    const overlay = document.getElementById('rc-pro-modal');
+    if (overlay) overlay.classList.add('active', 'open');
+  }
 
   function hasUnsavedLocalChanges() {
     const sync = window.ReiseCloudSync;
@@ -101,6 +315,7 @@
     const dotActive = pendingCnt > 0 || hasNewerRemote || dirty;
     if (tabDot) tabDot.classList.toggle('hidden', !dotActive);
     if (hdrDot) hdrDot.classList.toggle('hidden', !dotActive);
+    updateProHeaderButton();
   }
 
   function esc(str) {
@@ -156,12 +371,29 @@
       : '';
 
     if (!session) {
+      const showPreLoginPro = isPaywallActive() && !hasLeaderPro();
+      const pendingPurchase = loadPendingPlayPurchase();
+      const preLoginProHtml = pendingPurchase ? `
+        <div class="rc-cloud-banner" style="margin-bottom:10px; font-size:12.5px;">
+          ⭐ <strong>Reiseleiter Pro gekauft!</strong> Melde dich jetzt unten kurz per E-Mail an – dein Kauf wird automatisch mit deinem Cloud-Konto verknüpft.
+        </div>
+      ` : (showPreLoginPro ? `
+        <div style="border:2px solid #f59e0b; background:rgba(245, 158, 11, 0.10); border-radius:12px; padding:11px 12px; margin-bottom:10px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+          <div style="font-size:12.5px; flex:1; min-width:170px;">
+            <strong>⭐ Reiseleiter Pro (Einmalkauf)</strong><br>
+            <span class="muted-xs">Kein Abo · Alle Teilnehmer treten kostenlos bei.</span>
+          </div>
+          <button type="button" class="btn btn-primary btn-sm" id="sb-cockpit-open-pro-prelogin" style="background:linear-gradient(135deg,#f59e0b,#d97706); border:none;">⭐ Freischalten${uiState.playProductPrice ? ` (${esc(uiState.playProductPrice)})` : ''}</button>
+        </div>
+      ` : '');
+
       root.innerHTML = `
         <div class="section-label">☁️ Reise-Cloud-Sync (Anmeldung)</div>
         <p class="muted-sm mb-sm" style="margin-top:0;">
           Melde dich optional mit deiner E-Mail-Adresse an (Einmalcode per E-Mail, kein Passwort nötig), um diese Reise per Einladungscode mit Teilnehmern zu teilen.
         </p>
         ${statusHtml}
+        ${preLoginProHtml}
         <div style="display:flex; flex-direction:column; gap:8px;">
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
             <input type="email" id="sb-cockpit-email" class="input-field input-compact" style="flex:1; min-width:180px;" placeholder="deine@email.de" value="${esc(uiState.emailInput || uiState.otpSentTo)}" autocomplete="email">
@@ -175,6 +407,7 @@
           ` : ''}
         </div>
       `;
+      updateProHeaderButton();
       bindEvents();
       return;
     }
@@ -306,12 +539,51 @@
       </details>
     `;
 
+    const proActive = hasLeaderPro();
+    const cloudAllowed = canUseLeaderCloud();
+    const priceSuffix = uiState.playProductPrice ? ` (${esc(uiState.playProductPrice)})` : '';
+    const proBadgeHtml = proActive ? `
+      <div class="rc-cloud-banner" style="margin-bottom:8px; font-size:12.5px;">
+        ⭐ <strong>Reiseleiter Pro aktiv</strong>${(!uiState.entitlement?.has_leader_pro && isDebugApk() && uiState.debugBilling?.simulatedPro) ? ' <span class="muted-xs">(Debug-Testkauf)</span>' : ' – Cloud-Sync &amp; Einladungscodes dauerhaft freigeschaltet.'}
+      </div>
+    ` : '';
+
+    const paywallCardHtml = !cloudAllowed ? `
+      <div style="border:2px solid #f59e0b; background:rgba(245, 158, 11, 0.10); border-radius:12px; padding:12px; margin-bottom:10px;">
+        <div style="font-weight:800; font-size:14px; margin-bottom:4px;">⭐ Reiseleiter Pro (Einmalkauf)</div>
+        <p class="muted-xs" style="margin:0 0 8px; line-height:1.45;">
+          Offline-Modus, Beispielreise und der Cloud-Beitritt für alle <strong>Teilnehmer</strong> sind kostenlos.<br>
+          Für das Speichern deiner Reise in der Cloud und das Erstellen von Einladungscodes wird einmalig <strong>Reiseleiter Pro</strong> benötigt.
+        </p>
+        <div class="grid-2">
+          <button type="button" class="btn btn-primary btn-sm" id="sb-cockpit-buy-pro" ${uiState.busy ? 'disabled' : ''}>⭐ Einmalig freischalten${priceSuffix}</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="sb-cockpit-restore-pro" ${uiState.busy ? 'disabled' : ''}>🔄 Kauf wiederherstellen</button>
+        </div>
+      </div>
+    ` : '';
+
+    const debugBillingHtml = isDebugApk() ? `
+      <div style="margin-top:10px; border:1px dashed #f59e0b; border-radius:10px; padding:8px 10px; background:rgba(245, 158, 11, 0.06);">
+        <div style="font-weight:800; font-size:12px; margin-bottom:6px;">🧪 Debug-Teststeuerung Bezahlschranke (nur in Debug-APK)</div>
+        <div class="grid-2">
+          <button type="button" class="btn btn-secondary btn-xs" id="sb-debug-toggle-paywall" ${uiState.busy ? 'disabled' : ''}>
+            ${uiState.debugBilling.forcePaywall ? '🔒 Sperre: AN (ausschalten)' : '🔓 Sperre: AUS (einschalten)'}
+          </button>
+          <button type="button" class="btn btn-secondary btn-xs" id="sb-debug-toggle-pro" ${uiState.busy ? 'disabled' : ''}>
+            ${uiState.debugBilling.simulatedPro ? '🔄 Testkauf zurücksetzen' : '🧪 Testkauf simulieren'}
+          </button>
+        </div>
+      </div>
+    ` : '';
+
     root.innerHTML = `
       <div class="flex-between mb-xs" style="gap:8px; flex-wrap:wrap;">
         <div class="section-label" style="margin:0;">☁️ Reise-Cloud-Sync</div>
         <span class="muted-xs">Angemeldet: <strong>${esc(session.user.email)}</strong></span>
       </div>
       ${statusHtml}
+      ${proBadgeHtml}
+      ${paywallCardHtml}
       ${dirtyBannerHtml}
       ${newerRemoteBannerHtml}
       <div class="muted-xs mb-xs">
@@ -320,11 +592,11 @@
           : 'Diese Reise ist noch nicht in der Cloud gespeichert.'}
       </div>
       <div class="grid-2 mb-xs">
-        <button type="button" class="btn btn-primary btn-sm" id="sb-cockpit-push" ${uiState.busy ? 'disabled' : ''}>⬆️ In Cloud speichern</button>
+        <button type="button" class="btn btn-primary btn-sm" id="sb-cockpit-push" ${uiState.busy ? 'disabled' : ''}>${cloudAllowed ? '⬆️ In Cloud speichern' : '⭐ In Cloud speichern (Pro)'}</button>
         <button type="button" class="btn btn-secondary btn-sm" id="sb-cockpit-pull" ${!bound || uiState.busy ? 'disabled' : ''}>⬇️ Aus Cloud laden</button>
       </div>
       <div class="grid-2 mb-xs">
-        <button type="button" class="btn btn-settlement btn-sm" id="sb-cockpit-invite" ${!bound || uiState.busy ? 'disabled' : ''}>🔑 Einladungscode erstellen</button>
+        <button type="button" class="btn btn-settlement btn-sm" id="sb-cockpit-invite" ${!bound || uiState.busy ? 'disabled' : ''}>${cloudAllowed ? '🔑 Einladungscode erstellen' : '⭐ Einladungscode (Pro)'}</button>
         <button type="button" class="btn btn-secondary btn-sm" id="sb-cockpit-check-subs" ${!bound || uiState.busy ? 'disabled' : ''}>📥 Zuarbeiten prüfen</button>
       </div>
       ${inviteBoxHtml}
@@ -333,6 +605,7 @@
       ${membersHtml}
       ${invitesHtml}
       ${joinByInviteHtml}
+      ${debugBillingHtml}
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; border-top:1px solid var(--border); padding-top:8px;">
         ${bound ? `<button type="button" class="btn btn-secondary btn-xs" id="sb-cockpit-delete-trip" style="color:var(--danger);" ${uiState.busy ? 'disabled' : ''}>🗑️ Reise aus Cloud löschen</button>` : ''}
         <button type="button" class="btn btn-secondary btn-xs" id="sb-cockpit-logout" ${uiState.busy ? 'disabled' : ''}>Abmelden</button>
@@ -358,15 +631,32 @@
     }
   }
 
+  async function syncPendingPlayPurchaseIfSignedIn() {
+    const sync = window.ReiseCloudSync;
+    const pending = loadPendingPlayPurchase();
+    if (!pending || !sync || !sync.getSession() || navigator.onLine === false) return false;
+    try {
+      await sync.verifyPlayPurchase(pending);
+      savePendingPlayPurchase(null);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function refreshCloudMeta() {
     const sync = window.ReiseCloudSync;
     if (!sync || !sync.isConfigured() || !sync.getSession()) return;
+    await syncPendingPlayPurchaseIfSignedIn();
     uiState.myTrips = await sync.listMyTrips().catch(() => []);
     const cap = typeof sync.getRoleCapability === 'function' ? sync.getRoleCapability() : { isLeader: false, isMemberOnly: false };
     if (cap.isMemberOnly && !cap.isLeader) {
       try { localStorage.setItem('reisecockpit_play_role_v1', 'client'); } catch (_) {}
       window.location.replace('./client.html');
       return;
+    }
+    if (typeof sync.getMyEntitlementStatus === 'function') {
+      uiState.entitlement = await sync.getMyEntitlementStatus().catch(() => uiState.entitlement);
     }
     const bound = sync.getBoundTrip(SCOPE);
     if (bound && bound.tripId) {
@@ -412,6 +702,10 @@
   }
 
   async function handlePushTrip() {
+    if (!canUseLeaderCloud()) {
+      openProModal();
+      return;
+    }
     const api = window.__ReiseCockpitApi;
     const sync = window.ReiseCloudSync;
     const st = api.exportStateJson();
@@ -689,16 +983,58 @@
       });
     });
 
-    on('sb-cockpit-push', () => withBusy(handlePushTrip));
+    on('sb-cockpit-open-pro-prelogin', () => openProModal());
+    on('sb-cockpit-buy-pro', () => openProModal());
+    on('sb-cockpit-restore-pro', () => triggerPlayRestore());
+
+    on('sb-debug-toggle-paywall', () => {
+      if (!isDebugApk()) return;
+      uiState.debugBilling.forcePaywall = !uiState.debugBilling.forcePaywall;
+      saveDebugBillingState(uiState.debugBilling);
+      setStatus(
+        uiState.debugBilling.forcePaywall
+          ? '🧪 Debug: Bezahlschranke aktiviert.'
+          : '🧪 Debug: Bezahlschranke deaktiviert (freier Testmodus).',
+        'ok'
+      );
+      toast(uiState.debugBilling.forcePaywall ? '🔒 Debug-Sperre AN' : '🔓 Debug-Sperre AUS');
+    });
+
+    on('sb-debug-toggle-pro', () => {
+      if (!isDebugApk()) return;
+      uiState.debugBilling.simulatedPro = !uiState.debugBilling.simulatedPro;
+      saveDebugBillingState(uiState.debugBilling);
+      setStatus(
+        uiState.debugBilling.simulatedPro
+          ? '🧪 Debug: Einmalkauf „Reiseleiter Pro“ simuliert – Cloud-Sync ist jetzt freigeschaltet ✓'
+          : '🧪 Debug: Simulierter Testkauf zurückgesetzt – Bezahlschranke wieder aktiv.',
+        'ok'
+      );
+      toast(uiState.debugBilling.simulatedPro ? '⭐ Debug-Testkauf aktiv ✓' : '🔄 Testkauf zurückgesetzt');
+    });
+
+    on('sb-cockpit-push', () => {
+      if (!canUseLeaderCloud()) {
+        openProModal();
+        return;
+      }
+      withBusy(handlePushTrip);
+    });
     on('sb-cockpit-pull', () => withBusy(handlePullTrip));
 
-    on('sb-cockpit-invite', () => withBusy(async () => {
-      const bound = sync.getBoundTrip(SCOPE);
-      if (!bound?.tripId) return;
-      uiState.lastInvite = await sync.createInvite(bound.tripId, 72, 30);
-      await refreshCloudMeta();
-      setStatus('🔑 Einladungscode erstellt – teile ihn mit deinen Teilnehmern.', 'ok');
-    }));
+    on('sb-cockpit-invite', () => {
+      if (!canUseLeaderCloud()) {
+        openProModal();
+        return;
+      }
+      withBusy(async () => {
+        const bound = sync.getBoundTrip(SCOPE);
+        if (!bound?.tripId) return;
+        uiState.lastInvite = await sync.createInvite(bound.tripId, 72, 30);
+        await refreshCloudMeta();
+        setStatus('🔑 Einladungscode erstellt – teile ihn mit deinen Teilnehmern.', 'ok');
+      });
+    });
 
     on('sb-cockpit-copy-invite', () => {
       if (!uiState.lastInvite?.code) return;
@@ -713,7 +1049,18 @@
     on('sb-cockpit-share-invite', () => {
       if (!uiState.lastInvite?.code) return;
       const bound = sync.getBoundTrip(SCOPE);
-      const text = `Einladung zur Reise „${bound?.tripName || 'ReiseCockpit Angelreisen'}“:\n\n1. Öffne ReiseCockpit Angelreisen im Teilnehmer-Modus\n2. Melde dich unter Cloud-Sync an\n3. Gib diesen Einladungscode ein:\n\n${uiState.lastInvite.code}`;
+      const text = [
+        `Einladung zur Reise „${bound?.tripName || 'ReiseCockpit Angelreisen'}“ (100 % kostenlos für Teilnehmer):`,
+        '',
+        '1. App öffnen / herunterladen:',
+        '• Android (Google Play): https://play.google.com/store/apps/details?id=de.reisecockpit.app',
+        '• iPhone / Browser: https://lasher0815.github.io/reisecockpit-test/?role=client',
+        '',
+        '2. „Teilnehmer“ wählen & unter Cloud-Sync mit deiner E-Mail anmelden',
+        '3. Diesen Einladungscode eingeben:',
+        '',
+        uiState.lastInvite.code
+      ].join('\n');
       if (window.AndroidBridge && typeof window.AndroidBridge.shareSettlement === 'function') {
         window.AndroidBridge.shareSettlement('ReiseCockpit Angelreisen Einladungscode', text);
       } else if (navigator.share) {
@@ -868,6 +1215,73 @@
     });
   }
 
+  window.__onPlayBillingEvent = function (rawJson) {
+    let ev = null;
+    try {
+      ev = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
+    } catch (_) {
+      return;
+    }
+    if (!ev || !ev.event) return;
+    const sync = window.ReiseCloudSync;
+
+    if (ev.event === 'product') {
+      uiState.playProductPrice = String(ev.formattedPrice || '');
+      renderPanel();
+      return;
+    }
+    if (ev.event === 'cancelled') {
+      setStatus('Kauf abgebrochen.', 'ok');
+      return;
+    }
+    if (ev.event === 'pending') {
+      setStatus(`⏳ ${ev.message || 'Zahlung wird verarbeitet…'}`, 'ok');
+      toast('⏳ Zahlung ausstehend…');
+      return;
+    }
+    if (ev.event === 'error') {
+      const msg = String(ev.message || 'Kauf konnte nicht durchgeführt werden.');
+      setStatus(`Fehler: ${msg}`, 'error');
+      toast(`❌ ${msg}`);
+      return;
+    }
+    if (ev.event === 'restored' && !ev.found) {
+      setStatus('ℹ️ Für dieses Google-Play-Konto wurde kein früherer Pro-Kauf gefunden.', 'ok');
+      toast('Kein früherer Kauf gefunden');
+      return;
+    }
+    if ((ev.event === 'purchased' || (ev.event === 'restored' && ev.found)) && ev.purchaseToken) {
+      const purchaseObj = {
+        productId: ev.productId || 'leader_pro_lifetime',
+        purchaseToken: ev.purchaseToken,
+        orderId: ev.orderId || ''
+      };
+      if (!sync.getSession()) {
+        // Kauf VOR E-Mail-Anmeldung: sicher zwischenspeichern & nach Login automatisch verknüpfen
+        savePendingPlayPurchase(purchaseObj);
+        closeProModal();
+        renderPanel();
+        updateProHeaderButton();
+        setStatus('⭐ Reiseleiter Pro gekauft! Melde dich jetzt unten per E-Mail an – dein Kauf wird automatisch mit deinem Cloud-Konto verknüpft.', 'ok');
+        toast('⭐ Reiseleiter Pro gekauft ✓');
+        return;
+      }
+      withBusy(async () => {
+        await sync.verifyPlayPurchase(purchaseObj);
+        savePendingPlayPurchase(null);
+        await refreshCloudMeta();
+        closeProModal();
+        setStatus('⭐ Reiseleiter Pro erfolgreich freigeschaltet! Du kannst jetzt Reisen in der Cloud speichern & teilen.', 'ok');
+        toast('⭐ Reiseleiter Pro freigeschaltet ✓');
+      });
+    }
+  };
+
+  window.__ReiseCockpitCloudUi = {
+    openProModal,
+    closeProModal
+  };
+
   function boot() {
     const sync = window.ReiseCloudSync;
     if (sync && sync.getSession()) {
@@ -877,6 +1291,9 @@
         window.location.replace('./client.html');
         return;
       }
+    }
+    if (window.AndroidBridge && typeof window.AndroidBridge.queryLeaderProProduct === 'function') {
+      try { window.AndroidBridge.queryLeaderProProduct(); } catch (_) {}
     }
     renderPanel();
     updateHeaderCloudBadge();

@@ -7699,8 +7699,9 @@
     }
 
     const isAndroid = /Android/i.test(navigator.userAgent || '');
+    const hasNativeHjelp = Boolean(window.AndroidBridge && typeof window.AndroidBridge.openHjelp113App === 'function');
     const hjelp113Url = isAndroid
-      ? 'intent:#Intent;package=com.favouritesystems.android.emergencyapp.nla113;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dcom.favouritesystems.android.emergencyapp.nla113;end'
+      ? 'intent:#Intent;package=no.norskluftambulanse.hjelp113;S.browser_fallback_url=https%3A%2F%2Fplay.google.com%2Fstore%2Fapps%2Fdetails%3Fid%3Dno.norskluftambulanse.hjelp113;end'
       : (isIosOrIpadOs()
           ? 'https://apps.apple.com/app/hjelp-113/id363739748'
           : 'https://norskluftambulanse.no/hjelp113/');
@@ -7724,10 +7725,15 @@
             <span class="em-num">🚑 113</span>
             <span class="em-lbl">Notarzt (NO)</span>
           </a>
-          <a href="${escapeHtml(hjelp113Url)}"${hjelp113TargetAttrs} class="emergency-num-btn hjelp-btn">
-            <span class="em-num">📍 Hjelp 113</span>
-            <span class="em-lbl">Notruf-App (GPS) ↗</span>
-          </a>
+          ${hasNativeHjelp
+            ? `<button type="button" class="emergency-num-btn hjelp-btn" data-action="open-hjelp113" style="cursor:pointer;">
+                <span class="em-num">📍 Hjelp 113</span>
+                <span class="em-lbl">Notruf-App (GPS) ↗</span>
+              </button>`
+            : `<a href="${escapeHtml(hjelp113Url)}"${hjelp113TargetAttrs} class="emergency-num-btn hjelp-btn">
+                <span class="em-num">📍 Hjelp 113</span>
+                <span class="em-lbl">Notruf-App (GPS) ↗</span>
+              </a>`}
         </div>
         <div class="emergency-sub-grid">
           <a href="tel:116117" class="emergency-sub-btn">
@@ -8836,6 +8842,11 @@
           break;
         }
         window.location.href = './index.html?choose=1';
+        break;
+      case 'open-hjelp113':
+        if (window.AndroidBridge && typeof window.AndroidBridge.openHjelp113App === 'function') {
+          window.AndroidBridge.openHjelp113App();
+        }
         break;
       case 'open-legal-page':
         window.location.href = './legal.html';
