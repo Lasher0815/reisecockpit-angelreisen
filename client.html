@@ -1334,6 +1334,7 @@
         <button type="button" class="icon-btn hidden" id="btn-header-cloud-sync" data-action="client-cloud-refresh" title="Cloud-Stand abrufen">☁️</button>
         <button type="button" class="icon-btn" id="btn-header-import" data-action="import-trip-json" title="Reisedatei (.json) importieren">📂</button>
         <button type="button" class="icon-btn" id="btn-header-role" data-action="switch-app-role" title="Rolle wechseln (Reiseleiter / Teilnehmer)">🔀</button>
+        <button type="button" class="icon-btn" id="btn-header-lang" data-action="open-language-modal" title="Sprache wählen (DE / EN / IT / PL)" style="width:auto; padding:0 8px; font-size:12px; font-weight:800; white-space:nowrap;"><span data-rc-lang-badge data-no-i18n="1">🇩🇪 DE</span></button>
         <button type="button" class="icon-btn" id="btn-theme" data-action="toggle-theme" title="Hell/Dunkel">🌙</button>
       </div>
     </div>
@@ -1689,6 +1690,7 @@
           <button type="button" class="btn btn-success btn-sm" data-action="export-offline-changes">💾 Stand exportieren (.json)</button>
         </div>
         <div class="flex-row mt-sm" style="flex-wrap:wrap; gap:8px;">
+          <button type="button" class="btn btn-secondary btn-xs" data-action="open-language-modal">🌐 Sprache: <span data-rc-lang-label data-no-i18n="1">🇩🇪 Deutsch</span></button>
           <button type="button" class="btn btn-secondary btn-xs" data-action="load-demo-trip">🧭 Beispielreise laden (Demo)</button>
           <button type="button" class="btn btn-secondary btn-xs" data-action="switch-app-role">🔀 Rolle wechseln</button>
           <button type="button" class="btn btn-secondary btn-xs" data-action="open-legal-page">⚖️ Datenschutz &amp; Impressum</button>
@@ -9467,6 +9469,10 @@
 <script src="./supabase_config.js"></script>
 <script src="./supabase_sync.js"></script>
 <script src="./client_cloud_ui.js"></script>
+<script src="./i18n_en.js"></script>
+<script src="./i18n_it.js"></script>
+<script src="./i18n_pl.js"></script>
+<script src="./i18n.js"></script>
 <script>
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
   window.addEventListener('load', function () {

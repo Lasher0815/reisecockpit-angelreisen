@@ -1,5 +1,5 @@
 // ReiseCockpit Angelreisen – Teilnehmer Web-App Service Worker (iPhone / Safari / Browser)
-const CACHE_NAME = 'reisecockpit-client-pwa-20261212150624';
+const CACHE_NAME = 'reisecockpit-client-pwa-20261212160114';
 
 const APP_SHELL = [
   './',
@@ -10,6 +10,10 @@ const APP_SHELL = [
   './supabase_config.js',
   './supabase_sync.js',
   './client_cloud_ui.js',
+  './i18n.js',
+  './i18n_en.js',
+  './i18n_it.js',
+  './i18n_pl.js',
   './manifest.json',
   './apple-touch-icon.png',
   './icons/client-icon.svg',
