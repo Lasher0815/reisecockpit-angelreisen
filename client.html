@@ -1311,11 +1311,15 @@
     }
   </style>
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-title" content="ReiseCockpit Angelreisen">
+  <meta name="apple-mobile-web-app-title" content="ReiseCockpit">
   <link rel="manifest" href="./manifest.json">
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-touch-icon.png">
-  <link rel="icon" type="image/png" sizes="192x192" href="./icons/cockpit-192.png">
-  <link rel="icon" type="image/svg+xml" href="./icons/cockpit-icon.svg">
+  <link rel="icon" type="image/png" sizes="192x192" href="./icons/client-192.png">
+  <link rel="icon" type="image/svg+xml" href="./icons/client-icon.svg">
+  <style>
+    /* GitHub-Pages Teilnehmer-Web-App: Kein Wechsel in die Reiseleiter-Rolle */
+    [data-action="switch-app-role"] { display: none !important; }
+  </style>
 </head>
 <body>
 <div class="app-shell">
@@ -8841,7 +8845,7 @@
           showToast('🔒 Nur der Reiseleiter kann zwischen Reiseleiter und Teilnehmer wechseln.');
           break;
         }
-        window.location.href = './index.html?choose=1';
+        showToast('ℹ️ Reiseleiter-Cockpit ist nur in der Android-App verfügbar.');
         break;
       case 'open-hjelp113':
         if (window.AndroidBridge && typeof window.AndroidBridge.openHjelp113App === 'function') {

@@ -1,22 +1,17 @@
-// ReiseCockpit Play-Store PWA Service Worker (iPhone / Safari / Web-Test)
-const CACHE_NAME = 'reisecockpit-play-pwa-20261212145441';
+// ReiseCockpit Angelreisen – Teilnehmer Web-App Service Worker (iPhone / Safari / Browser)
+const CACHE_NAME = 'reisecockpit-client-pwa-20261212150624';
 
 const APP_SHELL = [
   './',
   './index.html',
-  './cockpit.html',
   './client.html',
   './legal.html',
   './delete-account.html',
   './supabase_config.js',
   './supabase_sync.js',
-  './cockpit_cloud_ui.js',
   './client_cloud_ui.js',
   './manifest.json',
   './apple-touch-icon.png',
-  './icons/cockpit-icon.svg',
-  './icons/cockpit-192.png',
-  './icons/cockpit-512.png',
   './icons/client-icon.svg',
   './icons/client-192.png',
   './icons/client-512.png'
@@ -41,7 +36,7 @@ self.addEventListener('activate', (event) => {
     caches.keys()
       .then((keys) => Promise.all(
         keys
-          .filter((k) => k.startsWith('reisecockpit-play-pwa-') && k !== CACHE_NAME)
+          .filter((k) => (k.startsWith('reisecockpit-play-pwa-') || k.startsWith('reisecockpit-client-pwa-')) && k !== CACHE_NAME)
           .map((k) => caches.delete(k))
       ))
       .then(() => self.clients.claim())
@@ -70,7 +65,7 @@ self.addEventListener('fetch', (event) => {
           }
           return res;
         })
-        .catch(() => caches.match(req).then((cached) => cached || caches.match('./index.html')))
+        .catch(() => caches.match(req).then((cached) => cached || caches.match('./client.html')))
     );
     return;
   }
