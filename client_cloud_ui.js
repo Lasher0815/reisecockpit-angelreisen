@@ -177,7 +177,9 @@
     const row = await sync.getTrip(tripId);
     const remoteState = row.state_json || {};
 
-    const receiptIds = (remoteState.expenses || []).map(e => e && e.receiptId).filter(Boolean);
+    const receiptIds = Array.from(new Set(
+      (remoteState.expenses || []).map(e => e && e.receiptId).filter(Boolean)
+    ));
     for (const rid of receiptIds) {
       const existing = await api.getReceipt(rid);
       if (!existing) {
@@ -185,6 +187,26 @@
           const dataUrl = await sync.downloadAsDataUrl(`${tripId}/receipts/${rid}.jpg`);
           await api.saveReceipt({ id: rid, dataUrl, fileName: `${rid}.jpg`, ocrText: '' });
         } catch (_) {}
+      }
+    }
+
+    if (typeof api.getDocument === 'function' && typeof api.saveDocument === 'function') {
+      const docs = Array.isArray(remoteState.travelPlan?.documents) ? remoteState.travelPlan.documents : [];
+      for (const doc of docs) {
+        if (!doc || !doc.blobId) continue;
+        const existing = await api.getDocument(doc.blobId);
+        if (!existing) {
+          try {
+            const dataUrl = await sync.downloadAsDataUrl(`${tripId}/docs/${doc.blobId}.bin`);
+            await api.saveDocument({
+              id: doc.blobId,
+              dataUrl,
+              fileName: doc.fileName || doc.title || `${doc.blobId}.pdf`,
+              mimeType: doc.mimeType || 'application/pdf',
+              sizeBytes: Number(doc.sizeBytes || 0)
+            });
+          } catch (_) {}
+        }
       }
     }
 
@@ -216,11 +238,28 @@
       throw new Error('Bitte zuerst auswählen, welcher Teilnehmer du bist.');
     }
 
-    const draftExpenses = api.getPendingDraftExpenses();
+    const sub = typeof api.getPendingSubmission === 'function'
+      ? api.getPendingSubmission()
+      : {
+          unsentCount: 1,
+          totalDraftCount: (api.getPendingDraftExpenses() || []).length,
+          expenses: api.getPendingDraftExpenses() || [],
+          expenseDeletes: [],
+          profile: null,
+          shopping: null,
+          packing: null
+        };
+
+    if (sub.totalDraftCount === 0) {
+      setStatus('Es liegen keine offenen eigenen Änderungen zum Senden vor.', 'ok');
+      toast('Keine offenen Änderungen zum Senden');
+      return;
+    }
+
     const enriched = [];
     let uploadedReceipts = 0;
 
-    for (const exp of draftExpenses) {
+    for (const exp of (sub.expenses || [])) {
       const copy = { ...exp };
       if (copy.receiptId) {
         const rec = await api.getReceipt(copy.receiptId);
@@ -236,12 +275,6 @@
       enriched.push(copy);
     }
 
-    if (enriched.length === 0) {
-      setStatus('Es liegen keine neuen eigenen Ausgaben zum Senden vor.', 'ok');
-      toast('Keine neuen Ausgaben zum Senden');
-      return;
-    }
-
     await sync.updateMyParticipantName(bound.tripId, me).catch(() => {});
     await sync.upsertMySubmission({
       tripId: bound.tripId,
@@ -249,13 +282,26 @@
       payloadJson: {
         submittedAt: new Date().toISOString(),
         participant: me,
-        expenses: enriched
+        expenses: enriched,
+        expenseDeletes: sub.expenseDeletes || [],
+        profile: sub.profile || null,
+        shopping: sub.shopping || null,
+        packing: sub.packing || null
       }
     });
-    api.markDraftExpensesSubmitted();
-    const extra = uploadedReceipts > 0 ? ` inkl. ${uploadedReceipts} Belegfoto(s)` : '';
-    setStatus(`📤 ${enriched.length} Ausgabe(n)${extra} an den Reiseleiter gesendet ✓`, 'ok');
-    toast(`📤 Zuarbeit gesendet ✓`);
+    if (typeof api.markSubmissionSent === 'function') api.markSubmissionSent();
+    else api.markDraftExpensesSubmitted();
+
+    const parts = [];
+    if (enriched.length > 0) parts.push(`${enriched.length} Ausgabe(n)`);
+    if ((sub.expenseDeletes || []).length > 0) parts.push(`${sub.expenseDeletes.length} Löschung(en)`);
+    if (sub.profile) parts.push('Profildaten');
+    if (sub.shopping) parts.push('Einkaufsliste');
+    if (sub.packing) parts.push('Packliste');
+    if (uploadedReceipts > 0) parts.push(`${uploadedReceipts} Belegfoto(s)`);
+    const summary = parts.length > 0 ? parts.join(', ') : `${sub.totalDraftCount} Änderung(en)`;
+    setStatus(`📤 Zuarbeit (${summary}) an den Reiseleiter gesendet ✓`, 'ok');
+    toast(`📤 Zuarbeit gesendet (${summary}) ✓`);
   }
 
   function bindEvents() {
@@ -360,6 +406,11 @@
       toast('🗑️ Cloud-Konto gelöscht');
     }));
   }
+
+  window.__ReiseClientCloudUi = {
+    pushSubmission: () => withBusy(pushClientSubmission),
+    pullTrip: (tripId) => withBusy(() => pullCloudTrip(tripId))
+  };
 
   function boot() {
     renderCard();

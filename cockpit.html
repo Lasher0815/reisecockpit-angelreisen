@@ -28692,7 +28692,15 @@ function handleImportFile(event, onImported) {
   const reader = new FileReader();
   reader.onload = (e) => {
     try {
-      const parsed = JSON.parse(e.target.result);
+      const rawParsed = JSON.parse(e.target.result);
+      const parsed = (rawParsed && rawParsed.state && typeof rawParsed.state === 'object' && !Array.isArray(rawParsed.state))
+        ? {
+            ...rawParsed.state,
+            exportedAt: rawParsed.exportedAt || rawParsed.state.exportedAt,
+            receipts: rawParsed.receipts || rawParsed.state.receipts,
+            documents: rawParsed.documents || rawParsed.state.documents
+          }
+        : rawParsed;
       if (!parsed || !Array.isArray(parsed.participants) || !Array.isArray(parsed.expenses)) {
         showToast('Ungültige Sicherungsdatei!');
         return;
@@ -32427,24 +32435,13 @@ async function initApp() {
     } catch (_) {}
   }
 
-  // App-Update-Überwachung (Online-Wechsel, neuer Service Worker, Boot-Check)
-  window.addEventListener('online', () => {
-    checkForRcAppUpdate({ trigger: 'online', allowAutoReload: true }).catch(() => {});
-  });
-  if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.addEventListener('controllerchange', () => {
-      if (!rcReloadingForUpdate) {
-        checkForRcAppUpdate({ trigger: 'sw', allowAutoReload: true }).catch(() => {});
-      }
-    });
-  }
+  // Play-Store-App / GH-Pages-PWA: Updates erfolgen über Google Play bzw. Service Worker (kein ./version.json)
   try {
     if (sessionStorage.getItem('rc_cockpit_just_updated')) {
       sessionStorage.removeItem('rc_cockpit_just_updated');
       showToast(`✅ ReiseCockpit aktualisiert (Stand: ${formatRcAppBuildLabel(getRcAppBuildVersion())})`);
     }
   } catch (_) {}
-  // Play-Store-App: Updates erfolgen über Google Play, nicht über ./version.json
 }
 
 window.__ReiseCockpitApi = {
@@ -32458,6 +32455,9 @@ window.__ReiseCockpitApi = {
   exportReceipts: (ids) => ReceiptStore.exportReferenced(ids),
   getReceipt: (id) => ReceiptStore.get(id),
   saveReceipt: (rec) => ReceiptStore.save(rec),
+  exportDocuments: (ids) => DocumentStore.exportReferenced(ids),
+  getDocument: (id) => DocumentStore.get(id),
+  saveDocument: (rec) => DocumentStore.save(rec),
   mergeIncomingExpenses: (incomingExpenses) => {
     if (!Array.isArray(incomingExpenses) || incomingExpenses.length === 0) return 0;
     if (!Array.isArray(state.expenses)) state.expenses = [];
@@ -32480,6 +32480,205 @@ window.__ReiseCockpitApi = {
       renderApp();
     }
     return count;
+  },
+  applyIncomingSubmission: (participantName, payload) => {
+    const p = payload && typeof payload === 'object' ? payload : {};
+    const me = String(participantName || p.participant || '').trim();
+    const now = Date.now();
+    const summaryParts = [];
+    let totalCount = 0;
+
+    if (!state.deletedItems || typeof state.deletedItems !== 'object') state.deletedItems = {};
+    if (!state.itemMeta || typeof state.itemMeta !== 'object') state.itemMeta = {};
+
+    // 1. Ausgaben (Upserts)
+    const incomingExpenses = Array.isArray(p.expenses) ? p.expenses : [];
+    if (incomingExpenses.length > 0) {
+      if (!Array.isArray(state.expenses)) state.expenses = [];
+      if (!state.itemMeta.expenses || typeof state.itemMeta.expenses !== 'object') state.itemMeta.expenses = {};
+      const byId = new Map(state.expenses.map((e, idx) => [e.id, idx]));
+      let expCount = 0;
+      for (const raw of incomingExpenses) {
+        if (!raw || !raw.id) continue;
+        const clean = { ...raw };
+        delete clean._cloudReceiptPath;
+        if (me && !clean.payer) clean.payer = me;
+        if (byId.has(clean.id)) {
+          state.expenses[byId.get(clean.id)] = { ...state.expenses[byId.get(clean.id)], ...clean };
+        } else {
+          state.expenses.push(clean);
+          byId.set(clean.id, state.expenses.length - 1);
+        }
+        state.itemMeta.expenses[clean.id] = now;
+        expCount++;
+      }
+      if (expCount > 0) {
+        totalCount += expCount;
+        summaryParts.push(`${expCount} Ausgabe(n)`);
+      }
+    }
+
+    // 2. Eigene Ausgaben-Löschungen
+    const expenseDeletes = Array.isArray(p.expenseDeletes) ? p.expenseDeletes : [];
+    if (expenseDeletes.length > 0 && Array.isArray(state.expenses)) {
+      if (!state.deletedItems.expenses || typeof state.deletedItems.expenses !== 'object') state.deletedItems.expenses = {};
+      const delSet = new Set(expenseDeletes.map(d => (typeof d === 'string' ? d : d?.id)).filter(Boolean));
+      const before = state.expenses.length;
+      state.expenses = state.expenses.filter(e => {
+        if (e && delSet.has(e.id) && (!me || e.payer === me)) {
+          state.deletedItems.expenses[e.id] = now;
+          return false;
+        }
+        return true;
+      });
+      const removed = before - state.expenses.length;
+      if (removed > 0) {
+        totalCount += removed;
+        summaryParts.push(`${removed} gelöschte Ausgabe(n)`);
+      }
+    }
+
+    // 3. Profildaten (Adresse, Ausweis, Flug, Notfallkontakt)
+    if (me && p.profile && typeof p.profile === 'object') {
+      if (!state.participantDetails || typeof state.participantDetails !== 'object') state.participantDetails = {};
+      if (!state.travelPlan || typeof state.travelPlan !== 'object') state.travelPlan = clone(DEFAULT_TRAVEL_PLAN);
+      if (!state.travelPlan.participantTravel || typeof state.travelPlan.participantTravel !== 'object') state.travelPlan.participantTravel = {};
+      if (!state.participantDetailsMeta || typeof state.participantDetailsMeta !== 'object') state.participantDetailsMeta = {};
+      let profChanged = false;
+      if (p.profile.details && typeof p.profile.details === 'object') {
+        state.participantDetails[me] = { ...(state.participantDetails[me] || {}), ...p.profile.details };
+        profChanged = true;
+      }
+      if (p.profile.travel && typeof p.profile.travel === 'object') {
+        state.travelPlan.participantTravel[me] = { ...(state.travelPlan.participantTravel[me] || {}), ...p.profile.travel };
+        profChanged = true;
+      }
+      if (profChanged) {
+        state.participantDetailsMeta[me.toLowerCase()] = now;
+        totalCount += 1;
+        summaryParts.push('Profildaten');
+      }
+    }
+
+    // 4. Einkaufsliste (Upserts, Deletes, Claims, Haken)
+    const shop = p.shopping && typeof p.shopping === 'object' ? p.shopping : null;
+    if (shop) {
+      if (!Array.isArray(state.shoppingList)) state.shoppingList = [];
+      if (!state.itemMeta.shoppingList || typeof state.itemMeta.shoppingList !== 'object') state.itemMeta.shoppingList = {};
+      if (!state.deletedItems.shoppingList || typeof state.deletedItems.shoppingList !== 'object') state.deletedItems.shoppingList = {};
+      let shopCount = 0;
+
+      for (const delEntry of (Array.isArray(shop.deletes) ? shop.deletes : [])) {
+        const id = typeof delEntry === 'string' ? delEntry : delEntry?.id;
+        if (!id) continue;
+        const idx = state.shoppingList.findIndex(x => x && x.id === id && (!me || x.createdBy === me || x.assignee === me));
+        if (idx !== -1) {
+          state.shoppingList.splice(idx, 1);
+          state.deletedItems.shoppingList[id] = now;
+          shopCount++;
+        }
+      }
+      for (const item of (Array.isArray(shop.upserts) ? shop.upserts : [])) {
+        if (!item || !item.id) continue;
+        const idx = state.shoppingList.findIndex(x => x && x.id === item.id);
+        if (idx === -1) {
+          state.shoppingList.push({ ...item, createdBy: item.createdBy || me });
+        } else {
+          state.shoppingList[idx] = { ...state.shoppingList[idx], ...item };
+        }
+        state.itemMeta.shoppingList[item.id] = now;
+        shopCount++;
+      }
+      for (const cl of (Array.isArray(shop.claims) ? shop.claims : [])) {
+        const id = typeof cl === 'string' ? cl : cl?.id;
+        const it = id ? state.shoppingList.find(x => x && x.id === id) : null;
+        if (it && !it.assignee && me) {
+          it.assignee = me;
+          state.itemMeta.shoppingList[id] = now;
+          shopCount++;
+        }
+      }
+      for (const chk of (Array.isArray(shop.checks) ? shop.checks : [])) {
+        if (!chk || !chk.id) continue;
+        const it = state.shoppingList.find(x => x && x.id === chk.id);
+        if (it) {
+          it.done = Boolean(chk.done);
+          state.itemMeta.shoppingList[chk.id] = now;
+          shopCount++;
+        }
+      }
+      if (shopCount > 0) {
+        totalCount += shopCount;
+        summaryParts.push(`${shopCount} Einkaufslisten-Änderung(en)`);
+      }
+    }
+
+    // 5. Packliste (Upserts, Deletes, Claims, Haken)
+    const pack = p.packing && typeof p.packing === 'object' ? p.packing : null;
+    if (pack) {
+      if (!Array.isArray(state.packingList)) state.packingList = [];
+      if (!state.itemMeta.packingList || typeof state.itemMeta.packingList !== 'object') state.itemMeta.packingList = {};
+      if (!state.deletedItems.packingList || typeof state.deletedItems.packingList !== 'object') state.deletedItems.packingList = {};
+      let packCount = 0;
+
+      for (const delEntry of (Array.isArray(pack.deletes) ? pack.deletes : [])) {
+        const id = typeof delEntry === 'string' ? delEntry : delEntry?.id;
+        if (!id) continue;
+        const idx = state.packingList.findIndex(x => x && x.id === id && (!me || x.createdBy === me || x.assignee === me));
+        if (idx !== -1) {
+          state.packingList.splice(idx, 1);
+          state.deletedItems.packingList[id] = now;
+          packCount++;
+        }
+      }
+      for (const item of (Array.isArray(pack.upserts) ? pack.upserts : [])) {
+        if (!item || !item.id) continue;
+        const idx = state.packingList.findIndex(x => x && x.id === item.id);
+        if (idx === -1) {
+          state.packingList.push({ ...item, createdBy: item.createdBy || me });
+        } else {
+          state.packingList[idx] = { ...state.packingList[idx], ...item };
+        }
+        state.itemMeta.packingList[item.id] = now;
+        packCount++;
+      }
+      for (const cl of (Array.isArray(pack.claims) ? pack.claims : [])) {
+        const id = typeof cl === 'string' ? cl : cl?.id;
+        const it = id ? state.packingList.find(x => x && x.id === id) : null;
+        if (it && !it.assignee && me) {
+          it.assignee = me;
+          state.itemMeta.packingList[id] = now;
+          packCount++;
+        }
+      }
+      for (const chk of (Array.isArray(pack.checks) ? pack.checks : [])) {
+        if (!chk || !chk.id) continue;
+        const it = state.packingList.find(x => x && x.id === chk.id);
+        if (it) {
+          if (it.assignee === '__ALL__' && me) {
+            if (!it.doneBy || typeof it.doneBy !== 'object') it.doneBy = {};
+            it.doneBy[me] = Boolean(chk.done);
+          } else {
+            it.done = Boolean(chk.done);
+            if (it.status !== 'onsite') it.status = chk.done ? 'done' : 'open';
+          }
+          state.itemMeta.packingList[chk.id] = now;
+          packCount++;
+        }
+      }
+      if (packCount > 0) {
+        totalCount += packCount;
+        summaryParts.push(`${packCount} Packlisten-Änderung(en)`);
+      }
+    }
+
+    if (totalCount > 0) {
+      logActivity(`Cloud-Zuarbeit von ${me || 'Teilnehmer'} übernommen: ${summaryParts.join(', ')}`, '📥');
+      sanitizeState();
+      saveState();
+      renderApp();
+    }
+    return { totalCount, summaryParts };
   },
   showToast: (msg) => showToast(msg)
 };

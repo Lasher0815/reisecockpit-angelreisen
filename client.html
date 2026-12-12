@@ -1341,7 +1341,7 @@
 
   <div id="pending-sync-bar" class="pending-bar hidden">
     <span id="pending-sync-text">📤 Du hast lokale Änderungen</span>
-    <button type="button" class="btn btn-primary btn-xs" data-action="export-offline-changes">💾 Exportieren (.json)</button>
+    <button type="button" class="btn btn-primary btn-xs" id="pending-sync-btn" data-action="export-offline-changes">💾 Exportieren (.json)</button>
   </div>
 
   <input type="file" id="client-import-json-input" accept=".json,application/json,text/plain" class="hidden">
@@ -2585,6 +2585,9 @@
   function openModal(id) {
     const el = document.getElementById(id);
     if (el) el.classList.add('open');
+  }
+  function openWelcomeModal() {
+    openModal('welcome-modal');
   }
   function clearActivePreviewDoc(revokeDelayMs = 60000) {
     const prev = ui.previewDoc;
@@ -4391,13 +4394,33 @@
       sub.textContent = 'Noch keine Reise geladen – Reisedatei laden oder Demo testen';
     }
 
-    // Pending bar (Offline-Export-Hinweis bei lokalen Änderungen)
+    // Pending bar (Cloud-Sync-Senden oder Offline-Export-Hinweis bei lokalen Änderungen)
     const hasUnsent = counts.unsent > 0 && Boolean(me);
     const pBar = document.getElementById('pending-sync-bar');
     const pTxt = document.getElementById('pending-sync-text');
+    const pBtn = document.getElementById('pending-sync-btn');
+    const isCloudConnected = Boolean(
+      window.ReiseCloudSync
+      && typeof window.ReiseCloudSync.getSession === 'function'
+      && window.ReiseCloudSync.getSession()
+      && typeof window.ReiseCloudSync.getBoundTrip === 'function'
+      && window.ReiseCloudSync.getBoundTrip('client')?.tripId
+    );
     if (hasUnsent) {
       pBar.classList.remove('hidden');
-      pTxt.textContent = `💾 ${counts.unsent} lokale Änderung${counts.unsent === 1 ? '' : 'en'} – als .json exportierbar`;
+      if (isCloudConnected) {
+        pTxt.textContent = `☁️ ${counts.unsent} lokale Änderung${counts.unsent === 1 ? '' : 'en'} – bereit zum Senden`;
+        if (pBtn) {
+          pBtn.dataset.action = 'push-submission';
+          pBtn.textContent = '📤 Zuarbeit senden';
+        }
+      } else {
+        pTxt.textContent = `💾 ${counts.unsent} lokale Änderung${counts.unsent === 1 ? '' : 'en'} – als .json exportierbar`;
+        if (pBtn) {
+          pBtn.dataset.action = 'export-offline-changes';
+          pBtn.textContent = '💾 Exportieren (.json)';
+        }
+      }
     } else {
       pBar.classList.add('hidden');
     }
@@ -5490,6 +5513,14 @@
         </div>
       </div>
     `;
+  }
+
+  function isUserRelevantLogEntry(entry) {
+    if (!entry || !entry.text) return false;
+    if (entry.area === 'sync') return false;
+    const t = String(entry.text || '');
+    if (t.startsWith('Auto-Abruf') || t.startsWith('Aus Cloud abgerufen') || t.startsWith('Mit Cloud abgeglichen')) return false;
+    return true;
   }
 
   function renderHomeChangelog(st) {
@@ -8166,10 +8197,12 @@
     closeModal('identity-modal');
     showToast(`👋 Hallo ${name}!`);
     renderAll();
-    // Eigene ggf. bereits hochgeladene Submission & Belegfotos nachladen
-    if (navigator.onLine && isGhConfigured()) {
-      await pullFromCloud({ silent: true });
-      sendPresenceHeartbeat({ force: true });
+    // Gewählten Teilnehmernamen ggf. in Supabase Cloud-Sync aktualisieren
+    if (navigator.onLine && window.ReiseCloudSync && window.ReiseCloudSync.getSession()) {
+      const bound = window.ReiseCloudSync.getBoundTrip('client');
+      if (bound && bound.tripId) {
+        window.ReiseCloudSync.updateMyParticipantName(bound.tripId, name).catch(() => {});
+      }
     }
   }
 
@@ -8665,11 +8698,27 @@
         }
         break;
       }
+      case 'push-submission':
+        if (window.__ReiseClientCloudUi && typeof window.__ReiseClientCloudUi.pushSubmission === 'function'
+          && window.ReiseCloudSync && window.ReiseCloudSync.getSession() && window.ReiseCloudSync.getBoundTrip('client')?.tripId) {
+          await window.__ReiseClientCloudUi.pushSubmission();
+        } else {
+          ui.activeTab = 'profile';
+          renderAll();
+          setTimeout(() => {
+            const card = document.getElementById('client-cloud-sync-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 100);
+          showToast('Bitte zuerst unter Reise-Cloud-Sync anmelden oder als .json exportieren.');
+        }
+        break;
       case 'open-cloud-join':
         closeModal('welcome-modal');
         ui.activeTab = 'profile';
         renderAll();
         setTimeout(() => {
+          const card = document.getElementById('client-cloud-sync-card');
+          if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
           const el = document.getElementById('sb-client-invite-code') || document.getElementById('sb-client-email');
           if (el) el.focus();
         }, 120);
@@ -8930,7 +8979,7 @@
     appData.cloudState = demoState;
     appData.cloudExportedAt = new Date().toISOString();
     appData.identity = 'Anna';
-    saveClientData();
+    saveAppData();
     closeModal('welcome-modal');
     closeModal('identity-modal');
     renderAll();
@@ -8970,7 +9019,8 @@
       if (!remoteState.participants.includes(appData.identity)) {
         appData.identity = '';
       }
-      saveClientData();
+      reconcileDraftWithCloud();
+      saveAppData();
       closeModal('welcome-modal');
       renderAll();
       if (!appData.identity) {
@@ -9081,6 +9131,8 @@
     getIdentity: () => appData.identity || '',
     getReceipt: (id) => idbStoreGet('receipts', id),
     saveReceipt: (rec) => idbStorePut('receipts', rec),
+    getDocument: (id) => idbStoreGet('docs', id),
+    saveDocument: (rec) => idbStorePut('docs', rec),
     applyCloudState: (remoteState, updatedAt) => {
       const prevTrip = appData.cloudState?.tripName || '';
       const nextTrip = remoteState?.tripName || '';
@@ -9092,29 +9144,114 @@
       if (!Array.isArray(remoteState?.participants) || !remoteState.participants.includes(appData.identity)) {
         appData.identity = '';
       }
-      saveClientData();
+      reconcileDraftWithCloud();
+      saveAppData();
       closeModal('welcome-modal');
       renderAll();
       if (!appData.identity && Array.isArray(remoteState?.participants) && remoteState.participants.length > 0) {
         openIdentityModal(false);
       }
     },
+    getPendingSubmission: () => {
+      const d = appData.localDraft || createEmptyClientData().localDraft;
+      ensureListDraftBuckets(d);
+      const counts = countUnsentChanges();
+
+      const expenses = Object.values(d.expenses?.upserts || {})
+        .filter(entry => entry && entry.expense)
+        .map(entry => ({ ...clone(entry.expense), id: entry.id || entry.expense.id }));
+
+      const expenseDeletes = Object.values(d.expenses?.deletes || {})
+        .filter(entry => entry && entry.id)
+        .map(entry => ({ id: entry.id, deletedAt: entry.deletedAt || Date.now() }));
+
+      const profile = d.profile
+        ? {
+            details: d.profile.details ? clone(d.profile.details) : null,
+            travel: d.profile.travel ? clone(d.profile.travel) : null,
+            updatedAt: d.profile.updatedAt || Date.now()
+          }
+        : null;
+
+      const shopping = {
+        upserts: Object.values(d.shopping?.upserts || {})
+          .filter(entry => entry && entry.item)
+          .map(entry => ({ ...clone(entry.item), id: entry.id || entry.item.id })),
+        deletes: Object.values(d.shopping?.deletes || {})
+          .filter(entry => entry && entry.id)
+          .map(entry => ({ id: entry.id, deletedAt: entry.deletedAt || Date.now() })),
+        claims: Object.entries(d.shopping?.claims || {})
+          .filter(([, cl]) => Boolean(cl))
+          .map(([id, cl]) => ({ id, updatedAt: cl.updatedAt || Date.now() })),
+        checks: Object.entries(d.shoppingChecks || {})
+          .filter(([, chk]) => Boolean(chk))
+          .map(([id, chk]) => ({ id, done: Boolean(chk.done), updatedAt: chk.updatedAt || Date.now() }))
+      };
+
+      const packing = {
+        upserts: Object.values(d.packing?.upserts || {})
+          .filter(entry => entry && entry.item)
+          .map(entry => ({ ...clone(entry.item), id: entry.id || entry.item.id })),
+        deletes: Object.values(d.packing?.deletes || {})
+          .filter(entry => entry && entry.id)
+          .map(entry => ({ id: entry.id, deletedAt: entry.deletedAt || Date.now() })),
+        claims: Object.entries(d.packing?.claims || {})
+          .filter(([, cl]) => Boolean(cl))
+          .map(([id, cl]) => ({ id, updatedAt: cl.updatedAt || Date.now() })),
+        checks: Object.entries(d.packingChecks || {})
+          .filter(([, chk]) => Boolean(chk))
+          .map(([id, chk]) => ({ id, done: Boolean(chk.done), updatedAt: chk.updatedAt || Date.now() }))
+      };
+
+      const hasShopping = shopping.upserts.length + shopping.deletes.length + shopping.claims.length + shopping.checks.length > 0;
+      const hasPacking = packing.upserts.length + packing.deletes.length + packing.claims.length + packing.checks.length > 0;
+      const totalDraftCount = expenses.length + expenseDeletes.length + (profile ? 1 : 0)
+        + shopping.upserts.length + shopping.deletes.length + shopping.claims.length + shopping.checks.length
+        + packing.upserts.length + packing.deletes.length + packing.claims.length + packing.checks.length;
+
+      return {
+        unsentCount: counts.unsent,
+        submittedWaitingCount: counts.submittedWaiting,
+        totalDraftCount,
+        expenses,
+        expenseDeletes,
+        profile,
+        shopping: hasShopping ? shopping : null,
+        packing: hasPacking ? packing : null
+      };
+    },
+    markSubmissionSent: () => {
+      const d = appData.localDraft;
+      if (!d) return;
+      ensureListDraftBuckets(d);
+      const now = Date.now();
+      const stampMap = (map) => {
+        Object.values(map || {}).forEach(entry => {
+          if (entry && typeof entry === 'object') entry.submittedAt = now;
+        });
+      };
+      stampMap(d.expenses?.upserts);
+      stampMap(d.expenses?.deletes);
+      if (d.profile) d.profile.submittedAt = now;
+      stampMap(d.shoppingChecks);
+      stampMap(d.packingChecks);
+      stampMap(d.shopping?.upserts);
+      stampMap(d.shopping?.deletes);
+      stampMap(d.shopping?.claims);
+      stampMap(d.packing?.upserts);
+      stampMap(d.packing?.deletes);
+      stampMap(d.packing?.claims);
+      saveAppData();
+      renderAll();
+    },
     getPendingDraftExpenses: () => {
       const upserts = appData.localDraft?.expenses?.upserts || {};
       return Object.values(upserts)
-        .filter(entry => entry && entry.expense && !entry.submittedAt)
+        .filter(entry => entry && entry.expense)
         .map(entry => ({ ...entry.expense }));
     },
     markDraftExpensesSubmitted: () => {
-      const upserts = appData.localDraft?.expenses?.upserts || {};
-      const now = Date.now();
-      for (const entry of Object.values(upserts)) {
-        if (entry && entry.expense && !entry.submittedAt) {
-          entry.submittedAt = now;
-        }
-      }
-      saveClientData();
-      renderAll();
+      window.__ReiseClientApi.markSubmissionSent();
     },
     showToast: (msg) => showToast(msg)
   };

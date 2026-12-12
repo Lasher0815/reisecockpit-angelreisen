@@ -129,17 +129,36 @@
       </div>
     ` : '';
 
+    const summarizeSubPayload = (payload) => {
+      const p = payload && typeof payload === 'object' ? payload : {};
+      const parts = [];
+      const expCount = Array.isArray(p.expenses) ? p.expenses.length : 0;
+      const delCount = Array.isArray(p.expenseDeletes) ? p.expenseDeletes.length : 0;
+      if (expCount > 0) parts.push(`${expCount} Ausgabe(n)`);
+      if (delCount > 0) parts.push(`${delCount} Löschung(en)`);
+      if (p.profile) parts.push('Profildaten');
+      const shopCount = p.shopping
+        ? (p.shopping.upserts?.length || 0) + (p.shopping.deletes?.length || 0) + (p.shopping.claims?.length || 0) + (p.shopping.checks?.length || 0)
+        : 0;
+      const packCount = p.packing
+        ? (p.packing.upserts?.length || 0) + (p.packing.deletes?.length || 0) + (p.packing.claims?.length || 0) + (p.packing.checks?.length || 0)
+        : 0;
+      if (shopCount > 0) parts.push(`${shopCount} Einkauf`);
+      if (packCount > 0) parts.push(`${packCount} Packliste`);
+      return parts.length > 0 ? parts.join(' · ') : '0 Einträge';
+    };
+
     const pendingSubs = (uiState.submissions || []).filter(s => s.status === 'pending');
     const subsHtml = pendingSubs.length > 0 ? `
       <div style="margin-top:10px; border-top:1px dashed var(--border); padding-top:8px;">
         <div style="font-weight:800; font-size:13px; margin-bottom:6px;">📥 Offene Teilnehmer-Zuarbeiten (${pendingSubs.length})</div>
         ${pendingSubs.map(sub => {
-          const expCount = Array.isArray(sub.payload_json?.expenses) ? sub.payload_json.expenses.length : 0;
+          const summaryTxt = summarizeSubPayload(sub.payload_json);
           return `
             <div style="border:1px solid var(--border); border-radius:10px; padding:8px 10px; margin-bottom:6px; display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
               <div style="font-size:12.5px;">
                 <strong>👤 ${esc(sub.participant_name || 'Teilnehmer')}</strong><br>
-                <span class="muted-xs">${expCount} Ausgabe(n) · ${esc(formatTs(sub.updated_at))}</span>
+                <span class="muted-xs">${esc(summaryTxt)} · ${esc(formatTs(sub.updated_at))}</span>
               </div>
               <div style="display:flex; gap:6px;">
                 <button type="button" class="btn btn-primary btn-xs" data-sb-accept="${esc(sub.id)}" ${uiState.busy ? 'disabled' : ''}>✅ Übernehmen</button>
@@ -271,8 +290,11 @@
       nextRev = Number(updated.revision || nextRev);
     }
 
-    // Belegfotos hochladen
-    const receiptIds = (st.expenses || []).map(e => e && e.receiptId).filter(Boolean);
+    // Belegfotos hochladen (Ausgaben & Beleg-Posteingang)
+    const receiptIds = Array.from(new Set([
+      ...(st.expenses || []).map(e => e && e.receiptId),
+      ...(st.receiptInbox || []).map(i => i && i.receiptId)
+    ].filter(Boolean)));
     let uploadedReceipts = 0;
     if (receiptIds.length > 0 && typeof api.exportReceipts === 'function') {
       const recMap = await api.exportReceipts(receiptIds);
@@ -284,6 +306,21 @@
       }
     }
 
+    // Reiseunterlagen (PDFs/Dokumente) hochladen
+    const docIds = Array.from(new Set(
+      (st.travelPlan?.documents || []).map(d => d && d.blobId).filter(Boolean)
+    ));
+    let uploadedDocs = 0;
+    if (docIds.length > 0 && typeof api.exportDocuments === 'function') {
+      const docMap = await api.exportDocuments(docIds);
+      for (const [did, doc] of Object.entries(docMap || {})) {
+        if (doc && doc.dataUrl) {
+          await sync.uploadDataUrl(`${tripId}/docs/${did}.bin`, doc.dataUrl);
+          uploadedDocs++;
+        }
+      }
+    }
+
     sync.setBoundTrip(SCOPE, {
       tripId,
       tripName: st.tripName || 'Neue Reise',
@@ -291,7 +328,10 @@
       syncedAt: new Date().toISOString()
     });
     await refreshCloudMeta();
-    const extra = uploadedReceipts > 0 ? ` inkl. ${uploadedReceipts} Belegfoto(s)` : '';
+    const extras = [];
+    if (uploadedReceipts > 0) extras.push(`${uploadedReceipts} Belegfoto(s)`);
+    if (uploadedDocs > 0) extras.push(`${uploadedDocs} Unterlage(n)`);
+    const extra = extras.length > 0 ? ` inkl. ${extras.join(' & ')}` : '';
     setStatus(`☁️ Reise „${st.tripName || 'Reise'}“ in der Cloud gespeichert (Rev. ${nextRev}${extra}) ✓`, 'ok');
     toast(`☁️ In Cloud gespeichert (Rev. ${nextRev}) ✓`);
   }
@@ -305,7 +345,10 @@
 
     const row = await sync.getTrip(bound.tripId);
     const remoteState = row.state_json || {};
-    const receiptIds = (remoteState.expenses || []).map(e => e && e.receiptId).filter(Boolean);
+    const receiptIds = Array.from(new Set([
+      ...(remoteState.expenses || []).map(e => e && e.receiptId),
+      ...(remoteState.receiptInbox || []).map(i => i && i.receiptId)
+    ].filter(Boolean)));
     for (const rid of receiptIds) {
       const existing = await api.getReceipt(rid);
       if (!existing) {
@@ -313,6 +356,26 @@
           const dataUrl = await sync.downloadAsDataUrl(`${bound.tripId}/receipts/${rid}.jpg`);
           await api.saveReceipt({ id: rid, dataUrl, fileName: `${rid}.jpg`, ocrText: '' });
         } catch (_) {}
+      }
+    }
+
+    if (typeof api.getDocument === 'function' && typeof api.saveDocument === 'function') {
+      const docs = Array.isArray(remoteState.travelPlan?.documents) ? remoteState.travelPlan.documents : [];
+      for (const doc of docs) {
+        if (!doc || !doc.blobId) continue;
+        const existing = await api.getDocument(doc.blobId);
+        if (!existing) {
+          try {
+            const dataUrl = await sync.downloadAsDataUrl(`${bound.tripId}/docs/${doc.blobId}.bin`);
+            await api.saveDocument({
+              id: doc.blobId,
+              dataUrl,
+              fileName: doc.fileName || doc.title || `${doc.blobId}.pdf`,
+              mimeType: doc.mimeType || 'application/pdf',
+              sizeBytes: Number(doc.sizeBytes || 0)
+            });
+          } catch (_) {}
+        }
       }
     }
 
@@ -351,11 +414,18 @@
       }
     }
 
-    const added = api.mergeIncomingExpenses(expenses);
+    let summaryText = '';
+    if (typeof api.applyIncomingSubmission === 'function') {
+      const res = api.applyIncomingSubmission(sub.participant_name || payload.participant || '', payload);
+      summaryText = res.summaryParts.length > 0 ? res.summaryParts.join(', ') : `${res.totalCount} Änderung(en)`;
+    } else {
+      const added = api.mergeIncomingExpenses(expenses);
+      summaryText = `${added} Ausgabe(n)`;
+    }
     await sync.updateSubmissionStatus(subId, 'accepted', 'Übernommen');
     await refreshCloudMeta();
-    setStatus(`✅ Zuarbeit von ${sub.participant_name || 'Teilnehmer'} übernommen (${added} Ausgabe(n)) – jetzt ggf. „In Cloud speichern“ tippen.`, 'ok');
-    toast(`✅ ${added} Ausgabe(n) übernommen ✓`);
+    setStatus(`✅ Zuarbeit von ${sub.participant_name || 'Teilnehmer'} übernommen (${summaryText}) – jetzt ggf. „In Cloud speichern“ tippen.`, 'ok');
+    toast(`✅ Zuarbeit übernommen (${summaryText}) ✓`);
   }
 
   function bindEvents() {
