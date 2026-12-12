@@ -1,5 +1,5 @@
 // ReiseCockpit Play-Store PWA Service Worker (iPhone / Safari / Web-Test)
-const CACHE_NAME = 'reisecockpit-play-pwa-20261212143936';
+const CACHE_NAME = 'reisecockpit-play-pwa-20261212145441';
 
 const APP_SHELL = [
   './',

@@ -4,7 +4,7 @@ Dieser Ordner enthält ausschließlich die Web-/PWA-Dateien von `ReiseCockpitPla
 
 ## Auf GitHub Pages veröffentlichen (3 Schritte)
 
-1. Auf **github.com** ein neues **Public**-Repository anlegen (z. B. `reisecockpit-test`).
+1. Auf **github.com** ein neues **Public**-Repository anlegen (z. B. `reisecockpit-angelreisen`).
 2. Alle Dateien aus diesem Ordner (`gh-pages/`) in den `main`-Branch hochladen – entweder im Browser (*Add file → Upload files*) oder per Terminal:
    ```bash
    cd /home/ralph/KI/Frontend/ReiseCockpitPlayStore/gh-pages

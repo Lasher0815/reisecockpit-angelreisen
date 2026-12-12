@@ -1054,7 +1054,7 @@
         '',
         '1. App öffnen / herunterladen:',
         '• Android (Google Play): https://play.google.com/store/apps/details?id=de.reisecockpit.app',
-        '• iPhone / Browser: https://lasher0815.github.io/reisecockpit-test/?role=client',
+        '• iPhone / Browser: https://lasher0815.github.io/reisecockpit-angelreisen/?role=client',
         '',
         '2. „Teilnehmer“ wählen & unter Cloud-Sync mit deiner E-Mail anmelden',
         '3. Diesen Einladungscode eingeben:',
