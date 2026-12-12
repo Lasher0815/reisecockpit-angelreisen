@@ -398,6 +398,7 @@
           </div>
         </div>
         <ul class="role-features">
+          <li><strong>Mit Einladungscode (z. B. <code>RC-…</code>) einer Gruppenreise beitreten</strong></li>
           <li>Eigene Ausgaben &amp; Belegfotos unterwegs erfassen</li>
           <li>Reiseinfos, Unterkunft, Flug- &amp; Notfalldaten jederzeit offline abrufen</li>
           <li>Aktuellen persönlichen Abrechnungsstand im Blick behalten</li>
@@ -423,14 +424,41 @@
   <script>
     (function () {
       const ROLE_STORAGE_KEY = 'reisecockpit_play_role_v1';
+      const SESSION_KEY = 'reisecockpit_sb_session_v1';
+      const ROLE_LOCK_KEY = 'reisecockpit_sb_role_lock_v1';
+      const CLIENT_BOUND_KEY = 'reisecockpit_sb_trip_v1_client';
       const TARGETS = {
         cockpit: './cockpit.html',
         client: './client.html'
       };
 
+      function isLockedToClientRole() {
+        try {
+          const sessRaw = localStorage.getItem(SESSION_KEY);
+          if (!sessRaw) return false;
+          const sess = JSON.parse(sessRaw);
+          if (!sess || !sess.access_token) return false;
+          const lockRaw = localStorage.getItem(ROLE_LOCK_KEY);
+          if (lockRaw) {
+            const lock = JSON.parse(lockRaw);
+            if (lock && lock.isLeader) return false;
+            if (lock && lock.isMemberOnly) return true;
+          }
+          const boundRaw = localStorage.getItem(CLIENT_BOUND_KEY);
+          if (boundRaw) {
+            const bound = JSON.parse(boundRaw);
+            if (bound && bound.tripId && bound.role !== 'leader') return true;
+          }
+        } catch (_) {}
+        return false;
+      }
+
+      const lockedToClient = isLockedToClientRole();
+
       function getSavedRole() {
         try {
           const val = localStorage.getItem(ROLE_STORAGE_KEY);
+          if (lockedToClient) return 'client';
           return val === 'cockpit' || val === 'client' ? val : null;
         } catch (_) {
           return null;
@@ -439,6 +467,10 @@
 
       function saveRole(role) {
         try {
+          if (lockedToClient) {
+            localStorage.setItem(ROLE_STORAGE_KEY, 'client');
+            return;
+          }
           if (role) {
             localStorage.setItem(ROLE_STORAGE_KEY, role);
           } else {
@@ -448,7 +480,8 @@
       }
 
       function navigateToRole(role, preserveHash) {
-        const base = TARGETS[role];
+        const effectiveRole = lockedToClient ? 'client' : role;
+        const base = TARGETS[effectiveRole];
         if (!base) return;
         const hash = preserveHash && window.location.hash ? window.location.hash : '';
         window.location.replace(base + hash);
@@ -461,6 +494,10 @@
 
       // Direkte Weiterleitung bei explizitem Rollen-Parameter oder gespeicherter Rolle
       if (!forceChoose) {
+        if (lockedToClient) {
+          navigateToRole('client', false);
+          return;
+        }
         if (requestedRole === 'cockpit' || requestedRole === 'client') {
           navigateToRole(requestedRole, false);
           return;
@@ -477,6 +514,15 @@
       const resetBtn = document.getElementById('btn-reset-role');
       const cockpitCard = document.getElementById('btn-role-cockpit');
       const clientCard = document.getElementById('btn-role-client');
+
+      if (lockedToClient) {
+        cockpitCard.style.display = 'none';
+        resetBtn.style.display = 'none';
+        const note = document.createElement('div');
+        note.style.cssText = 'background:var(--client-light); color:var(--client-dark); border:1px solid var(--client); border-radius:12px; padding:10px 12px; font-size:13px; font-weight:600;';
+        note.textContent = '🔒 Du bist als Teilnehmer einer Cloud-Reise angemeldet. Nur der Reiseleiter kann zwischen Reiseleiter und Teilnehmer wechseln.';
+        cockpitCard.parentNode.insertBefore(note, clientCard);
+      }
 
       function updateSavedIndicators() {
         const saved = getSavedRole();

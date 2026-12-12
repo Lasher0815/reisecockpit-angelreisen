@@ -5,6 +5,8 @@
 
   const SESSION_KEY = 'reisecockpit_sb_session_v1';
   const BOUND_PREFIX = 'reisecockpit_sb_trip_v1_';
+  const ROLE_LOCK_KEY = 'reisecockpit_sb_role_lock_v1';
+  const UPLOADED_FILES_KEY = 'reisecockpit_sb_uploaded_files_v1';
   const STORAGE_BUCKET = 'trip-files';
 
   function getConfig() {
@@ -69,6 +71,77 @@
     try {
       if (!meta) localStorage.removeItem(BOUND_PREFIX + scope);
       else localStorage.setItem(BOUND_PREFIX + scope, JSON.stringify(meta));
+    } catch (_) {}
+  }
+
+  function getRoleCapability() {
+    try {
+      const raw = localStorage.getItem(ROLE_LOCK_KEY);
+      if (!raw) return { isLeader: false, isMemberOnly: false };
+      const parsed = JSON.parse(raw);
+      return {
+        isLeader: Boolean(parsed?.isLeader),
+        isMemberOnly: Boolean(parsed?.isMemberOnly)
+      };
+    } catch (_) {
+      return { isLeader: false, isMemberOnly: false };
+    }
+  }
+
+  function saveRoleCapability(cap) {
+    try {
+      if (!cap) localStorage.removeItem(ROLE_LOCK_KEY);
+      else localStorage.setItem(ROLE_LOCK_KEY, JSON.stringify({
+        isLeader: Boolean(cap.isLeader),
+        isMemberOnly: Boolean(cap.isMemberOnly)
+      }));
+    } catch (_) {}
+  }
+
+  function syncRoleCapabilityFromTrips(trips) {
+    const list = Array.isArray(trips) ? trips : [];
+    const hasLeader = list.some(t => t && t.role === 'leader');
+    const hasMember = list.some(t => t && t.role === 'member');
+    saveRoleCapability({ isLeader: hasLeader, isMemberOnly: !hasLeader && hasMember });
+  }
+
+  function loadUploadedFilesMap() {
+    try {
+      const raw = localStorage.getItem(UPLOADED_FILES_KEY);
+      const parsed = raw ? JSON.parse(raw) : {};
+      return (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) ? parsed : {};
+    } catch (_) {
+      return {};
+    }
+  }
+
+  function hasUploadedFile(tripId, relPath) {
+    if (!tripId || !relPath) return false;
+    const map = loadUploadedFilesMap();
+    const list = map[tripId];
+    return Array.isArray(list) && list.includes(relPath);
+  }
+
+  function markUploadedFile(tripId, relPath) {
+    if (!tripId || !relPath) return;
+    try {
+      const map = loadUploadedFilesMap();
+      const set = new Set(Array.isArray(map[tripId]) ? map[tripId] : []);
+      set.add(relPath);
+      map[tripId] = Array.from(set);
+      localStorage.setItem(UPLOADED_FILES_KEY, JSON.stringify(map));
+    } catch (_) {}
+  }
+
+  function clearUploadedFiles(tripId) {
+    try {
+      if (!tripId) {
+        localStorage.removeItem(UPLOADED_FILES_KEY);
+        return;
+      }
+      const map = loadUploadedFilesMap();
+      delete map[tripId];
+      localStorage.setItem(UPLOADED_FILES_KEY, JSON.stringify(map));
     } catch (_) {}
   }
 
@@ -220,6 +293,7 @@
       }
     } finally {
       saveSession(null);
+      saveRoleCapability(null);
     }
   }
 
@@ -231,6 +305,8 @@
     });
     const data = await res.json().catch(() => ({ deleted: true }));
     saveSession(null);
+    saveRoleCapability(null);
+    clearUploadedFiles(null);
     setBoundTrip('cockpit', null);
     setBoundTrip('client', null);
     return data;
@@ -245,7 +321,9 @@
       body: '{}'
     });
     const rows = await res.json();
-    return Array.isArray(rows) ? rows : [];
+    const list = Array.isArray(rows) ? rows : [];
+    syncRoleCapabilityFromTrips(list);
+    return list;
   }
 
   async function createTrip({ tripName, stateJson, participantName }) {
@@ -258,11 +336,16 @@
         p_participant_name: String(participantName || '')
       })
     });
+    saveRoleCapability({ isLeader: true, isMemberOnly: false });
     return await res.json();
   }
 
-  async function updateTrip({ tripId, tripName, stateJson, nextRevision }) {
-    const res = await authedFetch(`/rest/v1/trips?id=eq.${encodeURIComponent(tripId)}`, {
+  async function updateTrip({ tripId, tripName, stateJson, expectedRevision, nextRevision, force }) {
+    const useLock = Number(expectedRevision || 0) > 0 && !force;
+    const query = useLock
+      ? `/rest/v1/trips?id=eq.${encodeURIComponent(tripId)}&revision=eq.${Number(expectedRevision)}`
+      : `/rest/v1/trips?id=eq.${encodeURIComponent(tripId)}`;
+    const res = await authedFetch(query, {
       method: 'PATCH',
       headers: {
         'Content-Type': 'application/json',
@@ -277,27 +360,107 @@
     });
     const rows = await res.json();
     if (!Array.isArray(rows) || rows.length === 0) {
+      if (useLock) {
+        const status = await getTripSyncStatus(tripId).catch(() => null);
+        if (status && Number(status.revision) !== Number(expectedRevision)) {
+          const err = new Error(
+            `Revisions-Konflikt: In der Cloud liegt bereits Revision ${status.revision} (lokal basiert auf Revision ${expectedRevision}).`
+          );
+          err.code = 'REVISION_CONFLICT';
+          err.remoteRevision = Number(status.revision);
+          throw err;
+        }
+      }
       throw new Error('Reise konnte nicht aktualisiert werden (fehlende Reiseleiter-Rechte oder gelöscht).');
     }
     return rows[0];
   }
 
   async function getTrip(tripId) {
-    const res = await authedFetch(
-      `/rest/v1/trips?id=eq.${encodeURIComponent(tripId)}&select=id,trip_name,state_json,revision,updated_at,leader_user_id`,
-      { method: 'GET' }
-    );
-    const rows = await res.json();
-    if (!Array.isArray(rows) || rows.length === 0) {
-      throw new Error('Reise in der Cloud nicht gefunden oder kein Zugriff mehr.');
+    try {
+      const res = await authedFetch('/rest/v1/rpc/get_trip_for_member', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ p_trip_id: tripId })
+      });
+      const row = await res.json();
+      if (!row || !row.id) {
+        throw new Error('Reise in der Cloud nicht gefunden oder kein Zugriff mehr.');
+      }
+      return row;
+    } catch (rpcErr) {
+      // Fallback falls die neue SQL-Funktion get_trip_for_member noch nicht eingespielt wurde
+      const msg = String(rpcErr?.message || '');
+      if (!msg.includes('get_trip_for_member') && !msg.includes('404')) {
+        throw rpcErr;
+      }
+      const res = await authedFetch(
+        `/rest/v1/trips?id=eq.${encodeURIComponent(tripId)}&select=id,trip_name,state_json,revision,updated_at,leader_user_id`,
+        { method: 'GET' }
+      );
+      const rows = await res.json();
+      if (!Array.isArray(rows) || rows.length === 0) {
+        throw new Error('Reise in der Cloud nicht gefunden oder kein Zugriff mehr.');
+      }
+      return rows[0];
     }
-    return rows[0];
+  }
+
+  async function getTripSyncStatus(tripId) {
+    const res = await authedFetch('/rest/v1/rpc/get_trip_sync_status', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_trip_id: tripId })
+    });
+    return await res.json();
+  }
+
+  async function listStorageFolder(prefix) {
+    const res = await authedFetch(`/storage/v1/object/list/${STORAGE_BUCKET}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefix: String(prefix || ''), limit: 1000, offset: 0 })
+    });
+    const rows = await res.json();
+    return Array.isArray(rows) ? rows : [];
+  }
+
+  async function removeStoragePaths(paths) {
+    const clean = (Array.isArray(paths) ? paths : []).filter(Boolean);
+    if (clean.length === 0) return;
+    await authedFetch(`/storage/v1/object/${STORAGE_BUCKET}`, {
+      method: 'DELETE',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ prefixes: clean })
+    });
+  }
+
+  async function cleanupTripStorage(tripId) {
+    const cleanFolder = async (folder) => {
+      const files = await listStorageFolder(folder).catch(() => []);
+      const paths = files
+        .filter(f => f && f.name && f.id !== null)
+        .map(f => `${folder}/${f.name}`);
+      if (paths.length > 0) {
+        await removeStoragePaths(paths).catch(() => {});
+      }
+    };
+    await cleanFolder(`${tripId}/receipts`);
+    await cleanFolder(`${tripId}/docs`);
+    const subFolders = await listStorageFolder(`${tripId}/submissions`).catch(() => []);
+    for (const folder of subFolders) {
+      if (folder && folder.name) {
+        await cleanFolder(`${tripId}/submissions/${folder.name}`);
+      }
+    }
   }
 
   async function deleteTrip(tripId) {
+    await cleanupTripStorage(tripId).catch(() => {});
     await authedFetch(`/rest/v1/trips?id=eq.${encodeURIComponent(tripId)}`, {
       method: 'DELETE'
     });
+    clearUploadedFiles(tripId);
   }
 
   // --- Einladungen & Mitglieder ---
@@ -340,7 +503,14 @@
         p_participant_name: String(participantName || '').trim()
       })
     });
-    return await res.json();
+    const data = await res.json();
+    const curCap = getRoleCapability();
+    if (data && data.role === 'leader') {
+      saveRoleCapability({ isLeader: true, isMemberOnly: false });
+    } else if (!curCap.isLeader) {
+      saveRoleCapability({ isLeader: false, isMemberOnly: true });
+    }
+    return data;
   }
 
   async function updateMyParticipantName(tripId, participantName) {
@@ -350,6 +520,38 @@
       body: JSON.stringify({
         p_trip_id: tripId,
         p_participant_name: String(participantName || '').trim()
+      })
+    });
+  }
+
+  async function claimMyParticipantName(tripId, participantName) {
+    try {
+      const res = await authedFetch('/rest/v1/rpc/claim_my_participant_name', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          p_trip_id: tripId,
+          p_participant_name: String(participantName || '').trim()
+        })
+      });
+      return await res.json();
+    } catch (err) {
+      const msg = String(err?.message || '');
+      if (msg.includes('claim_my_participant_name') || msg.includes('404')) {
+        await updateMyParticipantName(tripId, participantName);
+        return { participant_name: String(participantName || '').trim() };
+      }
+      throw err;
+    }
+  }
+
+  async function leaderResetMemberName(tripId, userId) {
+    await authedFetch('/rest/v1/rpc/leader_reset_member_name', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        p_trip_id: tripId,
+        p_user_id: userId
       })
     });
   }
@@ -476,6 +678,11 @@
     getSession: loadSession,
     getBoundTrip,
     setBoundTrip,
+    getRoleCapability,
+    saveRoleCapability,
+    hasUploadedFile,
+    markUploadedFile,
+    clearUploadedFiles,
     requestEmailOtp,
     verifyEmailOtp,
     signOut,
@@ -484,12 +691,15 @@
     createTrip,
     updateTrip,
     getTrip,
+    getTripSyncStatus,
     deleteTrip,
     createInvite,
     listInvites,
     revokeInvite,
     joinTripByCode,
     updateMyParticipantName,
+    claimMyParticipantName,
+    leaderResetMemberName,
     listMembers,
     removeMember,
     upsertMySubmission,

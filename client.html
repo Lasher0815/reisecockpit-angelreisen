@@ -1327,6 +1327,7 @@
       </div>
       <div class="header-actions">
         <span id="header-offline-badge" class="offline-pill hidden" title="Keine Internetverbindung – Daten bleiben lokal gespeichert">📡 Offline</span>
+        <button type="button" class="icon-btn hidden" id="btn-header-cloud-sync" data-action="client-cloud-refresh" title="Cloud-Stand abrufen">☁️</button>
         <button type="button" class="icon-btn" id="btn-header-import" data-action="import-trip-json" title="Reisedatei (.json) importieren">📂</button>
         <button type="button" class="icon-btn" id="btn-header-role" data-action="switch-app-role" title="Rolle wechseln (Reiseleiter / Teilnehmer)">🔀</button>
         <button type="button" class="icon-btn" id="btn-theme" data-action="toggle-theme" title="Hell/Dunkel">🌙</button>
@@ -1674,7 +1675,7 @@
       <div class="card">
         <div class="card-title">
           <span>📦 Offline-Datenaustausch &amp; App</span>
-          <button type="button" class="btn btn-secondary btn-xs" data-action="open-identity-modal">🔄 Person wechseln</button>
+          <button type="button" class="btn btn-secondary btn-xs" id="btn-switch-identity" data-action="open-identity-modal">🔄 Person wechseln</button>
         </div>
         <p class="muted-sm" style="margin:0 0 10px;">
           <strong>100 % Offline-First:</strong> Alle Daten bleiben lokal auf deinem Gerät. Lade die <code>.json</code>-Reisedatei deines Reiseleiters und exportiere deine erfassten Ausgaben &amp; Belege jederzeit wieder als <code>.json</code>-Datei zurück.
@@ -1751,6 +1752,7 @@
     <p class="muted-sm" style="margin:0 0 8px;">
       Wähle deinen Namen aus der Reisegruppe aus. Du siehst danach alle dir zugeordneten Reiseinfos, deinen Abrechnungsstand und kannst deine eigenen Ausgaben &amp; Daten pflegen.
     </p>
+    <div id="identity-cloud-hint" class="banner hidden" style="margin-bottom:8px; font-size:12.5px;"></div>
     <div id="identity-grid" class="identity-grid"></div>
     <div class="flex-row mt-sm" style="justify-content:flex-end;">
       <button type="button" class="btn btn-secondary btn-sm hidden" id="identity-cancel-btn" data-action="close-modal" data-modal="identity-modal">Abbrechen</button>
@@ -4377,9 +4379,54 @@
     if (el) el.classList.toggle('hidden', navigator.onLine !== false);
   }
 
+  function isCloudTripBound() {
+    return Boolean(
+      window.ReiseCloudSync
+      && typeof window.ReiseCloudSync.getBoundTrip === 'function'
+      && window.ReiseCloudSync.getBoundTrip('client')?.tripId
+    );
+  }
+
+  function isRoleSwitchLockedForParticipant() {
+    if (!window.ReiseCloudSync || typeof window.ReiseCloudSync.getSession !== 'function') return false;
+    if (!window.ReiseCloudSync.getSession()) return false;
+    const cap = typeof window.ReiseCloudSync.getRoleCapability === 'function'
+      ? window.ReiseCloudSync.getRoleCapability()
+      : { isLeader: false, isMemberOnly: false };
+    if (cap.isLeader) return false;
+    if (cap.isMemberOnly) return true;
+    const bound = window.ReiseCloudSync.getBoundTrip('client');
+    return Boolean(bound && bound.tripId && bound.role !== 'leader');
+  }
+
+  function isIdentityLockedForCloudParticipant() {
+    if (!isCloudTripBound()) return false;
+    const bound = window.ReiseCloudSync.getBoundTrip('client');
+    if (bound && bound.role === 'leader') return false;
+    return Boolean(appData.identity);
+  }
+
+  function applyRoleAndIdentityLocks() {
+    const roleLocked = isRoleSwitchLockedForParticipant();
+    document.querySelectorAll('[data-action="switch-app-role"]').forEach(el => {
+      el.classList.toggle('hidden', roleLocked);
+    });
+    const bound = isCloudTripBound() ? window.ReiseCloudSync.getBoundTrip('client') : null;
+    const hidePersonSwitch = Boolean(bound && bound.tripId && bound.role !== 'leader');
+    document.querySelectorAll('[data-action="open-identity-modal"]').forEach(el => {
+      el.classList.toggle('hidden', hidePersonSwitch);
+    });
+    const cloudBtn = document.getElementById('btn-header-cloud-sync');
+    if (cloudBtn) {
+      const showCloudBtn = Boolean(window.ReiseCloudSync && window.ReiseCloudSync.isConfigured() && window.ReiseCloudSync.getSession() && bound?.tripId);
+      cloudBtn.classList.toggle('hidden', !showCloudBtn);
+    }
+  }
+
   function renderAll() {
     applyTheme();
     updateOfflineBadge();
+    applyRoleAndIdentityLocks();
     const st = getEffectiveState();
     const me = appData.identity;
     const counts = countUnsentChanges();
@@ -8165,8 +8212,30 @@
 
   // --- Identitäts-Auswahl ("Wer bin ich?") ---
   function openIdentityModal(allowCancel = true) {
+    if (isIdentityLockedForCloudParticipant()) {
+      showToast('🔒 Bei Cloud-Reisen ist dein Teilnehmer fest zugeordnet. Nur der Reiseleiter kann diese Zuordnung zurücksetzen.');
+      return;
+    }
     const participants = appData.cloudState?.participants || [];
     const grid = document.getElementById('identity-grid');
+    const hintEl = document.getElementById('identity-cloud-hint');
+    const isCloud = isCloudTripBound();
+    const bound = isCloud ? window.ReiseCloudSync.getBoundTrip('client') : null;
+    const isCloudParticipant = Boolean(isCloud && bound?.role !== 'leader');
+    const takenLower = new Set(
+      (Array.isArray(appData.cloudTakenNames) ? appData.cloudTakenNames : [])
+        .map(n => String(n || '').trim().toLowerCase())
+        .filter(Boolean)
+    );
+    if (hintEl) {
+      if (isCloudParticipant) {
+        hintEl.classList.remove('hidden');
+        hintEl.textContent = '🔒 Hinweis: Bei Cloud-Reisen wird dein Name fest mit deinem Konto verknüpft und kann danach nur vom Reiseleiter geändert werden.';
+      } else {
+        hintEl.classList.add('hidden');
+        hintEl.textContent = '';
+      }
+    }
     document.getElementById('identity-cancel-btn').classList.toggle('hidden', !allowCancel || !appData.identity);
     if (participants.length === 0) {
       grid.innerHTML = '<div class="muted-sm">Noch keine Teilnehmer geladen. Bitte zuerst „Aus Cloud abrufen“.</div>';
@@ -8174,10 +8243,12 @@
       grid.innerHTML = participants.map(p => {
         const isLeader = p === appData.cloudState?.tourLeader;
         const selected = p === appData.identity;
+        const isTaken = isCloudParticipant && takenLower.has(String(p || '').trim().toLowerCase()) && !selected;
         return `
-          <button type="button" class="identity-tile ${selected ? 'selected' : ''}" data-action="choose-identity" data-name="${escapeHtml(p)}">
-            <span style="font-size:24px;">${isLeader ? '👑' : '👤'}</span>
+          <button type="button" class="identity-tile ${selected ? 'selected' : ''}" data-action="choose-identity" data-name="${escapeHtml(p)}" ${isTaken ? 'disabled style="opacity:0.45; cursor:not-allowed;"' : ''}>
+            <span style="font-size:24px;">${isTaken ? '🔒' : (isLeader ? '👑' : '👤')}</span>
             <span>${escapeHtml(p)}</span>
+            ${isTaken ? '<span class="muted-xs">Bereits vergeben</span>' : ''}
           </button>
         `;
       }).join('');
@@ -8187,6 +8258,26 @@
 
   async function selectIdentity(name) {
     if (!name) return;
+    if (isIdentityLockedForCloudParticipant() && appData.identity !== name) {
+      showToast('🔒 Teilnehmerwechsel ist bei Cloud-Reisen gesperrt. Nur der Reiseleiter kann die Zuordnung zurücksetzen.');
+      closeModal('identity-modal');
+      return;
+    }
+
+    const bound = isCloudTripBound() ? window.ReiseCloudSync.getBoundTrip('client') : null;
+    if (bound && bound.tripId && window.ReiseCloudSync?.getSession() && bound.role !== 'leader') {
+      if (navigator.onLine === false) {
+        showToast('❌ Für die einmalige Zuordnung in der Cloud wird eine Internetverbindung benötigt.');
+        return;
+      }
+      try {
+        await window.ReiseCloudSync.claimMyParticipantName(bound.tripId, name);
+      } catch (err) {
+        showToast(`❌ ${err?.message || 'Teilnehmer konnte nicht zugeordnet werden.'}`);
+        return;
+      }
+    }
+
     if (appData.identity && appData.identity !== name) {
       // Beim Personenwechsel lokalen Draft & Hinweise zurücksetzen, damit nichts vermischt wird
       appData.localDraft = createEmptyClientData().localDraft;
@@ -8197,11 +8288,13 @@
     closeModal('identity-modal');
     showToast(`👋 Hallo ${name}!`);
     renderAll();
-    // Gewählten Teilnehmernamen ggf. in Supabase Cloud-Sync aktualisieren
-    if (navigator.onLine && window.ReiseCloudSync && window.ReiseCloudSync.getSession()) {
-      const bound = window.ReiseCloudSync.getBoundTrip('client');
-      if (bound && bound.tripId) {
+
+    if (bound && bound.tripId && window.ReiseCloudSync?.getSession()) {
+      if (bound.role === 'leader') {
         window.ReiseCloudSync.updateMyParticipantName(bound.tripId, name).catch(() => {});
+      } else if (window.__ReiseClientCloudUi && typeof window.__ReiseClientCloudUi.pullTrip === 'function') {
+        // Eigene geschützte Profildaten (participantDetails / participantTravel) sofort vom Server nachladen
+        await window.__ReiseClientCloudUi.pullTrip(bound.tripId, { silent: true });
       }
     }
   }
@@ -8723,7 +8816,25 @@
           if (el) el.focus();
         }, 120);
         break;
+      case 'client-cloud-refresh': {
+        const bound = isCloudTripBound() ? window.ReiseCloudSync.getBoundTrip('client') : null;
+        if (bound && bound.tripId && window.__ReiseClientCloudUi && typeof window.__ReiseClientCloudUi.pullTrip === 'function') {
+          await window.__ReiseClientCloudUi.pullTrip(bound.tripId);
+        } else {
+          ui.activeTab = 'profile';
+          renderAll();
+          setTimeout(() => {
+            const card = document.getElementById('client-cloud-sync-card');
+            if (card) card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }, 100);
+        }
+        break;
+      }
       case 'switch-app-role':
+        if (isRoleSwitchLockedForParticipant()) {
+          showToast('🔒 Nur der Reiseleiter kann zwischen Reiseleiter und Teilnehmer wechseln.');
+          break;
+        }
         window.location.href = './index.html?choose=1';
         break;
       case 'open-legal-page':
@@ -9133,24 +9244,103 @@
     saveReceipt: (rec) => idbStorePut('receipts', rec),
     getDocument: (id) => idbStoreGet('docs', id),
     saveDocument: (rec) => idbStorePut('docs', rec),
-    applyCloudState: (remoteState, updatedAt) => {
+    applyCloudState: (remoteState, updatedAt, meta = {}) => {
       const prevTrip = appData.cloudState?.tripName || '';
       const nextTrip = remoteState?.tripName || '';
       appData.cloudState = remoteState;
       appData.cloudExportedAt = updatedAt || new Date().toISOString();
+      if (Array.isArray(meta.takenParticipantNames)) {
+        appData.cloudTakenNames = meta.takenParticipantNames;
+      }
       if (prevTrip && nextTrip && prevTrip !== nextTrip) {
         appData.localDraft = createEmptyClientData().localDraft;
       }
-      if (!Array.isArray(remoteState?.participants) || !remoteState.participants.includes(appData.identity)) {
-        appData.identity = '';
+      const serverName = String(meta.myParticipantName || '').trim();
+      const participants = Array.isArray(remoteState?.participants) ? remoteState.participants : [];
+      if (meta.myRole && meta.myRole !== 'leader') {
+        // Serverseitige Zuordnung ist für Cloud-Teilnehmer maßgeblich
+        if (serverName && participants.includes(serverName)) {
+          appData.identity = serverName;
+        } else {
+          appData.identity = '';
+        }
+      } else if (!participants.includes(appData.identity)) {
+        appData.identity = serverName && participants.includes(serverName) ? serverName : '';
+      }
+      // Abgelehnte Zuarbeit dem Teilnehmer anzeigen
+      if (meta.mySubmission && meta.mySubmission.status === 'rejected') {
+        const rejKey = `cloud_rej_${meta.mySubmission.updated_at || '1'}`;
+        if (!appData.processedRejectionIds) appData.processedRejectionIds = {};
+        if (!appData.processedRejectionIds[rejKey]) {
+          appData.processedRejectionIds[rejKey] = Date.now();
+          if (!Array.isArray(appData.rejectedNotices)) appData.rejectedNotices = [];
+          const note = String(meta.mySubmission.review_note || '').trim();
+          appData.rejectedNotices.unshift({
+            id: rejKey,
+            title: 'Deine letzte Cloud-Zuarbeit wurde vom Reiseleiter abgelehnt',
+            reason: note || 'Bitte prüfe deine Eingaben oder sprich kurz mit dem Reiseleiter.',
+            at: meta.mySubmission.updated_at || new Date().toISOString()
+          });
+          // Einträge wieder als ungesendet markieren, damit sie bearbeitet & neu gesendet werden können
+          const d = appData.localDraft;
+          if (d) {
+            const resetSub = (m) => Object.values(m || {}).forEach(x => { if (x) x.submittedAt = null; });
+            resetSub(d.expenses?.upserts);
+            resetSub(d.expenses?.deletes);
+            if (d.profile) d.profile.submittedAt = null;
+            resetSub(d.shoppingChecks);
+            resetSub(d.packingChecks);
+            resetSub(d.shopping?.upserts);
+            resetSub(d.shopping?.deletes);
+            resetSub(d.shopping?.claims);
+            resetSub(d.packing?.upserts);
+            resetSub(d.packing?.deletes);
+            resetSub(d.packing?.claims);
+          }
+        }
       }
       reconcileDraftWithCloud();
       saveAppData();
       closeModal('welcome-modal');
       renderAll();
-      if (!appData.identity && Array.isArray(remoteState?.participants) && remoteState.participants.length > 0) {
+      if (!appData.identity && participants.length > 0) {
         openIdentityModal(false);
       }
+    },
+    refreshRoleAndLockUi: () => {
+      applyRoleAndIdentityLocks();
+      renderAll();
+    },
+    notifyRejectedSubmission: (updatedAt, reviewNote) => {
+      const rejKey = `cloud_rej_${updatedAt || '1'}`;
+      if (!appData.processedRejectionIds) appData.processedRejectionIds = {};
+      if (appData.processedRejectionIds[rejKey]) return false;
+      appData.processedRejectionIds[rejKey] = Date.now();
+      if (!Array.isArray(appData.rejectedNotices)) appData.rejectedNotices = [];
+      appData.rejectedNotices.unshift({
+        id: rejKey,
+        title: 'Deine letzte Cloud-Zuarbeit wurde vom Reiseleiter abgelehnt',
+        reason: String(reviewNote || '').trim() || 'Bitte prüfe deine Eingaben oder sprich kurz mit dem Reiseleiter.',
+        at: updatedAt || new Date().toISOString()
+      });
+      const d = appData.localDraft;
+      if (d) {
+        const resetSub = (m) => Object.values(m || {}).forEach(x => { if (x) x.submittedAt = null; });
+        resetSub(d.expenses?.upserts);
+        resetSub(d.expenses?.deletes);
+        if (d.profile) d.profile.submittedAt = null;
+        resetSub(d.shoppingChecks);
+        resetSub(d.packingChecks);
+        resetSub(d.shopping?.upserts);
+        resetSub(d.shopping?.deletes);
+        resetSub(d.shopping?.claims);
+        resetSub(d.packing?.upserts);
+        resetSub(d.packing?.deletes);
+        resetSub(d.packing?.claims);
+      }
+      saveAppData();
+      renderAll();
+      return true;
     },
     getPendingSubmission: () => {
       const d = appData.localDraft || createEmptyClientData().localDraft;

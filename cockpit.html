@@ -3446,8 +3446,9 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
       <button type="button" class="icon-btn" id="header-undo-btn" data-action="undo-last-action" aria-label="Letzte Aktion rückgängig machen" title="Letzte Aktion rückgängig machen" disabled>
         <svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
       </button>
-      <button type="button" class="icon-btn" data-action="open-mail-center" aria-label="Reise-Infos, Abrechnung und Listen per Mail senden" title="Reise-Infos, Abrechnung, Speiseplan &amp; Listen per Mail senden">
-        <svg class="svg-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 7"/></svg>
+      <button type="button" class="icon-btn" id="header-cloud-sync-btn" data-action="goto-cloud-sync" aria-label="Reise-Cloud-Sync öffnen" title="Reise-Cloud-Sync" style="position:relative;">
+        <span aria-hidden="true" style="font-size:17px; line-height:1;">☁️</span>
+        <span id="header-cloud-sync-badge" class="hidden" style="position:absolute; top:-4px; right:-4px; min-width:17px; height:17px; padding:0 4px; border-radius:999px; background:#ef4444; color:#fff; font-size:10px; font-weight:800; line-height:17px; text-align:center; box-shadow:0 1px 4px rgba(0,0,0,0.3);"></span>
       </button>
       <div class="header-menu-wrap">
         <button type="button" class="icon-btn" id="header-menu-btn" data-action="toggle-header-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="header-overflow-menu" aria-label="Weitere Aktionen" title="Weitere Aktionen &amp; Einstellungen">
@@ -3462,6 +3463,10 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
             <svg class="svg-icon sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><polyline points="17 21 17 13 7 13 7 21"/><polyline points="7 3 7 8 15 8"/></svg>
             <span>Historie, Backup &amp; Austausch</span>
             <span id="rc-header-sync-dot" class="rc-sync-dot hidden" style="margin-left:auto;" title="Status"></span>
+          </button>
+          <button type="button" class="header-menu-item" role="menuitem" data-action="open-mail-center">
+            <span aria-hidden="true">✉️</span>
+            <span>Reise-Infos &amp; Abrechnung per Mail</span>
           </button>
           <button type="button" class="header-menu-item" role="menuitem" data-action="switch-app-role">
             <span aria-hidden="true">🔀</span>
@@ -4003,7 +4008,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <div class="muted-sm mt-xs">Reisedauer, Autos &amp; Mitfahrer, Flüge, Fähren, Zwischenübernachtungen, Ausweisdaten und Unterkunft zentral an einem Ort.</div>
             </div>
             <div class="flex-row">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-planning-mail">✉️ Per Mail senden</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="copy-planning-text">📋 Kopieren</button>
             </div>
           </div>
@@ -4337,7 +4341,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <h2 class="card-title">🚗 Fahrzeuge &amp; Sitzverteilung</h2>
               <div id="planning-cars-badge" class="muted-sm fw-bold mt-xs"></div>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-action="open-planning-mail">✉️ Per Mail senden</button>
           </div>
           <div id="planning-cars-unassigned" class="panel-box mb-sm hidden"></div>
           <div class="list-search-bar">
@@ -4444,7 +4447,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <h2 class="card-title">✈️ Geplante Flüge &amp; Boarding</h2>
               <div id="planning-flights-badge" class="muted-sm fw-bold mt-xs"></div>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-action="open-planning-mail">✉️ Per Mail senden</button>
           </div>
           <div class="list-search-bar">
             <input type="search" id="flight-search-input" class="input-field input-compact search-main-input" placeholder="🔎 Flüge filtern (Flugnr., Airline, Flughafen, Gate, PNR, Teilnehmer…)" data-input="search-list" data-list="flight">
@@ -4606,7 +4608,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <h2 class="card-title">⛴️ Fähren &amp; 🛏️ Zwischenübernachtungen</h2>
               <div id="planning-ferries-badge" class="muted-sm fw-bold mt-xs"></div>
             </div>
-            <button type="button" class="btn btn-primary btn-sm" data-action="open-planning-mail">✉️ Per Mail senden</button>
           </div>
           <div class="list-search-bar">
             <input type="search" id="ferry-search-input" class="input-field input-compact search-main-input" placeholder="🔎 Fähren &amp; Stopps filtern (Reederei, Route, Hotel, Datum, Teilnehmer…)" data-input="search-list" data-list="ferry">
@@ -4626,7 +4627,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
             </div>
             <div class="flex-row" style="gap:6px; flex-wrap:wrap;">
               <button type="button" class="btn btn-secondary btn-sm" data-action="goto-manage" data-subtab="participants">👥 Teilnehmer-Stamm</button>
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-planning-mail">✉️ Per Mail senden</button>
             </div>
           </div>
           <div class="list-search-bar">
@@ -4722,7 +4722,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
         <div class="card">
           <div class="card-header mb-sm">
             <h2 class="card-title">📍 Unterkunfts-Steckbrief</h2>
-            <button type="button" class="btn btn-primary btn-sm" data-action="open-planning-mail">✉️ Per Mail senden</button>
           </div>
           <div id="planning-accommodation-preview"></div>
         </div>
@@ -4853,7 +4852,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <div id="shopping-summary-badge" class="muted-sm fw-bold mt-xs"></div>
             </div>
             <div class="flex-row" style="gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-shopping-mail">✉️ Per Mail</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="copy-shopping-text">📋 Kopieren</button>
               <button type="button" class="btn btn-secondary btn-sm hidden" id="clear-all-shopping-btn" data-action="clear-all-shopping" title="Komplette Einkaufsliste leeren">🗑️ Liste leeren</button>
             </div>
@@ -4940,7 +4938,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <div id="packing-summary-badge" class="muted-sm fw-bold mt-xs"></div>
             </div>
             <div class="flex-row" style="gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-packing-mail">✉️ Per Mail</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="share-packing-text">📋 Kopieren</button>
               <button type="button" class="btn btn-secondary btn-sm hidden" id="clear-all-packing-btn" data-action="clear-all-packing" title="Komplette Packliste leeren">🗑️ Liste leeren</button>
             </div>
@@ -5121,7 +5118,6 @@ tr.detail-row-clickable:hover td { background: var(--primary-light); }
               <div id="mealplan-summary-badge" class="muted-sm fw-bold mt-xs"></div>
             </div>
             <div class="flex-row" style="gap:6px; flex-wrap:wrap;">
-              <button type="button" class="btn btn-primary btn-sm" data-action="open-mealplan-mail">✉️ Per Mail</button>
               <button type="button" class="btn btn-secondary btn-sm" data-action="copy-mealplan-text">📋 Kopieren</button>
               <button type="button" class="btn btn-secondary btn-sm hidden" id="clear-all-mealplan-btn" data-action="clear-meal-plan" title="Kompletten Speiseplan leeren">🗑️ Liste leeren</button>
             </div>
@@ -8995,9 +8991,11 @@ function saveState() {
   };
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(snapshotObj));
+    localStorage.setItem('reisecockpit_local_dirty_ts_v1', String(Date.now()));
   } catch (e) {
     console.error('Fehler beim Speichern:', e);
   }
+  try { window.dispatchEvent(new CustomEvent('rc-state-saved')); } catch (_) {}
   if (typeof rcSyncIdbSet === 'function') {
     rcSyncIdbSet('app_state_mirror', clone(snapshotObj)).catch(() => {});
   }
@@ -18274,9 +18272,7 @@ function renderShoppingView() {
     tbodyHtml = groups.map(g => {
       const sortedItems = [...g.items].sort((a, bItem) => Number(a.done) - Number(bItem.done) || (a.createdAt || 0) - (bItem.createdAt || 0));
       const gOpen = sortedItems.filter(i => !i.done).length;
-      const mailBtn = (g.key && g.key !== '__ALL__')
-        ? `<button type="button" class="chip-add-btn xs" data-action="open-shopping-mail" data-name="${escapeHtml(g.key)}" title="Nur Einkäufe von ${escapeHtml(g.key)} per Mail senden">✉️ Mail an ${escapeHtml(g.key)}</button>`
-        : '';
+      const mailBtn = '';
       return `
         <tr class="shopping-group-row">
           <td colspan="6">
@@ -18296,9 +18292,7 @@ function renderShoppingView() {
 
   const filteredOpen = filtered.filter(i => !i.done).length;
   const filteredDone = filtered.length - filteredOpen;
-  const singleMailBtn = state.participants.includes(uiState.shoppingFilter)
-    ? `<button type="button" class="chip-add-btn xs" data-action="open-shopping-mail" data-name="${escapeHtml(uiState.shoppingFilter)}">✉️ Mail an ${escapeHtml(uiState.shoppingFilter)}</button>`
-    : '';
+  const singleMailBtn = '';
 
   let html = `
     <div class="stats-table-wrapper">
@@ -19425,9 +19419,7 @@ function renderPackingView() {
   const filteredOpen = filtered.filter(i => i.status === 'open').length;
   const filteredDone = filtered.filter(i => i.status === 'done').length;
   const filteredOnsite = filtered.filter(i => i.status === 'onsite').length;
-  const singleMailBtn = state.participants.includes(uiState.packingFilter)
-    ? `<button type="button" class="chip-add-btn xs" data-action="open-packing-mail" data-name="${escapeHtml(uiState.packingFilter)}">✉️ Mail an ${escapeHtml(uiState.packingFilter)}</button>`
-    : '';
+  const singleMailBtn = '';
 
   listEl.innerHTML = `
     ${groupsHtml}
@@ -20663,9 +20655,7 @@ function renderMealPlanView() {
     return;
   }
 
-  const singleMailBtn = state.participants.includes(uiState.mealPlanFilter)
-    ? `<button type="button" class="chip-add-btn xs" data-action="open-mealplan-mail" data-name="${escapeHtml(uiState.mealPlanFilter)}">✉️ Plan an ${escapeHtml(uiState.mealPlanFilter)} mailen</button>`
-    : '';
+  const singleMailBtn = '';
 
   const cardsHtml = filtered.map(({ day, dayNum }, listIdx) => {
     const complete = isMealDayComplete(day, pCount);
@@ -30660,7 +30650,7 @@ function bindEvents() {
         break;
 
       // Mail-Modal (Mail-Zentrale, Abrechnung, Einkauf, Packliste, Speiseplan & Reiseplanung)
-      case 'open-mail-center': openMailModal('bundle', d.name || ''); break;
+      case 'open-mail-center': toggleHeaderMenu(false); openMailModal('bundle', d.name || ''); break;
       case 'open-settlement-mail': openMailModal('settlement', d.name || ''); break;
       case 'open-shopping-mail': openMailModal('shopping', d.name || ''); break;
       case 'open-packing-mail': openMailModal('packing', d.name || ''); break;
@@ -31130,6 +31120,14 @@ function bindEvents() {
       case 'ob-set-leader': setOnboardingLeader(d.name); break;
       case 'ob-select-currency': selectOnboardingCurrency(d.code || ''); break;
       case 'ob-import-backup': triggerImportFile(); break;
+      case 'goto-cloud-sync':
+        toggleHeaderMenu(false);
+        switchMainTab('manage');
+        switchManageSubTab('backup');
+        setTimeout(() => {
+          document.getElementById('rc-cloud-sync-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }, 80);
+        break;
       case 'ob-goto-cloud-sync':
         uiState.isFirstLaunch = false;
         closeModal('onboarding-modal');
@@ -32450,7 +32448,21 @@ window.__ReiseCockpitApi = {
     applyParsedToState(remoteState);
     sanitizeState();
     saveState();
+    try { localStorage.setItem('reisecockpit_local_dirty_ts_v1', '0'); } catch (_) {}
     renderApp();
+  },
+  clearLocalDirtyFlag: () => {
+    try { localStorage.setItem('reisecockpit_local_dirty_ts_v1', '0'); } catch (_) {}
+  },
+  getLocalDirtyTs: () => {
+    try { return Number(localStorage.getItem('reisecockpit_local_dirty_ts_v1') || 0); } catch (_) { return 0; }
+  },
+  openCloudPanel: () => {
+    switchMainTab('manage');
+    switchManageSubTab('backup');
+    setTimeout(() => {
+      document.getElementById('rc-cloud-sync-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 80);
   },
   exportReceipts: (ids) => ReceiptStore.exportReferenced(ids),
   getReceipt: (id) => ReceiptStore.get(id),

@@ -35,6 +35,7 @@
     otpSentTo: initialPendingEmail,
     inviteCodeInput: '',
     myTrips: [],
+    lastStatusCheckMs: 0,
     statusMsg: initialPendingEmail ? `📧 Anmeldecode wurde an ${initialPendingEmail} gesendet – bitte Code eingeben.` : '',
     statusTone: initialPendingEmail ? 'ok' : ''
   };
@@ -171,7 +172,7 @@
     }
   }
 
-  async function pullCloudTrip(tripId) {
+  async function pullCloudTrip(tripId, { silent = false } = {}) {
     const sync = window.ReiseCloudSync;
     const api = window.__ReiseClientApi;
     const row = await sync.getTrip(tripId);
@@ -210,19 +211,63 @@
       }
     }
 
-    api.applyCloudState(remoteState, row.updated_at);
+    const myRole = row.my_role || 'member';
     sync.setBoundTrip(SCOPE, {
       tripId: row.id,
       tripName: row.trip_name,
       revision: row.revision,
+      role: myRole,
       syncedAt: new Date().toISOString()
     });
-    const identity = api.getIdentity();
-    if (identity) {
-      await sync.updateMyParticipantName(row.id, identity).catch(() => {});
-    }
+    api.applyCloudState(remoteState, row.updated_at, {
+      myRole,
+      myParticipantName: row.my_participant_name || '',
+      takenParticipantNames: Array.isArray(row.taken_participant_names) ? row.taken_participant_names : [],
+      mySubmission: row.my_submission || null
+    });
+    if (typeof api.refreshRoleAndLockUi === 'function') api.refreshRoleAndLockUi();
     setStatus(`⬇️ Stand „${row.trip_name}“ (Rev. ${row.revision}) geladen ✓`, 'ok');
-    toast(`⬇️ Reisedaten geladen ✓`);
+    if (!silent) {
+      toast(`⬇️ Reisedaten geladen ✓`);
+    }
+  }
+
+  async function checkClientCloudStatus({ silent = true } = {}) {
+    const sync = window.ReiseCloudSync;
+    const api = window.__ReiseClientApi;
+    if (!sync || !api || !sync.isConfigured() || !sync.getSession() || navigator.onLine === false) return;
+    const bound = sync.getBoundTrip(SCOPE);
+    if (!bound?.tripId) return;
+    const now = Date.now();
+    if (silent && now - uiState.lastStatusCheckMs < 30000) return;
+    uiState.lastStatusCheckMs = now;
+
+    const status = await sync.getTripSyncStatus(bound.tripId).catch(() => null);
+    if (!status) return;
+
+    const remoteRev = Number(status.revision || 0);
+    const localRev = Number(bound.revision || 0);
+    const serverName = String(status.my_participant_name || '').trim();
+    const localName = String(api.getIdentity() || '').trim();
+    const identityResetByLeader = status.my_role !== 'leader' && Boolean(localName) && serverName !== localName;
+
+    if (status.my_submission_status === 'rejected' && typeof api.notifyRejectedSubmission === 'function') {
+      const shown = api.notifyRejectedSubmission(status.my_submission_updated_at, status.my_submission_note);
+      if (shown) {
+        const reason = String(status.my_submission_note || '').trim();
+        setStatus(`⚠️ Deine letzte Zuarbeit wurde abgelehnt${reason ? `: ${reason}` : ''}`, 'error');
+        toast('⚠️ Letzte Zuarbeit wurde vom Reiseleiter abgelehnt');
+      }
+    }
+
+    if (remoteRev > localRev || identityResetByLeader) {
+      await pullCloudTrip(bound.tripId, { silent: true });
+      if (identityResetByLeader) {
+        toast('ℹ️ Der Reiseleiter hat deine Teilnehmer-Zuordnung zurückgesetzt – bitte Namen neu wählen.');
+      } else {
+        toast(`☁️ Reisestand automatisch aktualisiert (Rev. ${remoteRev}) ✓`);
+      }
+    }
   }
 
   async function pushClientSubmission() {
@@ -349,6 +394,9 @@
         uiState.otpInput = '';
         savePendingOtpEmail('');
         uiState.myTrips = await sync.listMyTrips().catch(() => []);
+        if (window.__ReiseClientApi && typeof window.__ReiseClientApi.refreshRoleAndLockUi === 'function') {
+          window.__ReiseClientApi.refreshRoleAndLockUi();
+        }
         setStatus('✅ Angemeldet – gib jetzt deinen Einladungscode ein oder wähle eine Reise.', 'ok');
         toast('✅ Angemeldet ✓');
       });
@@ -359,8 +407,7 @@
       uiState.inviteCodeInput = code;
       withBusy(async () => {
         if (!code) throw new Error('Bitte einen Einladungscode eingeben.');
-        const api = window.__ReiseClientApi;
-        const joined = await sync.joinTripByCode(code, api.getIdentity() || '');
+        const joined = await sync.joinTripByCode(code, '');
         uiState.inviteCodeInput = '';
         uiState.myTrips = await sync.listMyTrips().catch(() => []);
         await pullCloudTrip(joined.trip_id);
@@ -394,7 +441,11 @@
 
     on('sb-client-logout', () => withBusy(async () => {
       await sync.signOut();
+      sync.setBoundTrip(SCOPE, null);
       uiState.myTrips = [];
+      if (window.__ReiseClientApi && typeof window.__ReiseClientApi.refreshRoleAndLockUi === 'function') {
+        window.__ReiseClientApi.refreshRoleAndLockUi();
+      }
       setStatus('Abgemeldet.', 'ok');
     }));
 
@@ -402,6 +453,9 @@
       if (!confirm('Dein Cloud-Konto und alle eigenen Cloud-Zuarbeiten wirklich unwiderruflich löschen?\n\nDeine lokalen Daten auf diesem Gerät bleiben erhalten.')) return;
       await sync.deleteMyAccount();
       uiState.myTrips = [];
+      if (window.__ReiseClientApi && typeof window.__ReiseClientApi.refreshRoleAndLockUi === 'function') {
+        window.__ReiseClientApi.refreshRoleAndLockUi();
+      }
       setStatus('🗑️ Cloud-Konto und Cloud-Daten gelöscht.', 'ok');
       toast('🗑️ Cloud-Konto gelöscht');
     }));
@@ -409,15 +463,43 @@
 
   window.__ReiseClientCloudUi = {
     pushSubmission: () => withBusy(pushClientSubmission),
-    pullTrip: (tripId) => withBusy(() => pullCloudTrip(tripId))
+    pullTrip: (tripId, opts) => withBusy(() => pullCloudTrip(tripId, opts))
   };
 
   function boot() {
     renderCard();
+    if (window.__ReiseClientApi && typeof window.__ReiseClientApi.refreshRoleAndLockUi === 'function') {
+      window.__ReiseClientApi.refreshRoleAndLockUi();
+    }
+    window.addEventListener('online', () => checkClientCloudStatus({ silent: true }).catch(() => {}));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkClientCloudStatus({ silent: true }).catch(() => {});
+      }
+    });
     if (window.ReiseCloudSync && window.ReiseCloudSync.isConfigured() && window.ReiseCloudSync.getSession() && navigator.onLine !== false) {
-      window.ReiseCloudSync.listMyTrips().then(rows => {
+      let pendingPullId = '';
+      try {
+        pendingPullId = localStorage.getItem('reisecockpit_sb_pending_client_pull_v1') || '';
+        if (pendingPullId) localStorage.removeItem('reisecockpit_sb_pending_client_pull_v1');
+      } catch (_) {}
+
+      window.ReiseCloudSync.listMyTrips().then(async rows => {
         uiState.myTrips = rows || [];
+        if (window.__ReiseClientApi && typeof window.__ReiseClientApi.refreshRoleAndLockUi === 'function') {
+          window.__ReiseClientApi.refreshRoleAndLockUi();
+        }
         renderCard();
+        if (pendingPullId) {
+          await withBusy(() => pullCloudTrip(pendingPullId));
+          return;
+        }
+        const bound = window.ReiseCloudSync.getBoundTrip(SCOPE);
+        if (!bound?.tripId && uiState.myTrips.length === 1 && uiState.myTrips[0].role === 'member') {
+          await withBusy(() => pullCloudTrip(uiState.myTrips[0].trip_id));
+          return;
+        }
+        return checkClientCloudStatus({ silent: true });
       }).catch(() => {});
     }
   }

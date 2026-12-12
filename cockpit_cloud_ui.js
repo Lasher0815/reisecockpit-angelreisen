@@ -33,14 +33,75 @@
     emailInput: initialPendingEmail,
     otpInput: '',
     otpSentTo: initialPendingEmail,
+    inviteJoinInput: '',
     lastInvite: null,
     myTrips: [],
     submissions: [],
     members: [],
     invites: [],
+    remoteRevision: 0,
+    pendingSubsCount: 0,
+    lastStatusCheckMs: 0,
     statusMsg: initialPendingEmail ? `📧 Anmeldecode wurde an ${initialPendingEmail} gesendet – bitte Code eingeben.` : '',
     statusTone: initialPendingEmail ? 'ok' : ''
   };
+
+  function hasUnsavedLocalChanges() {
+    const sync = window.ReiseCloudSync;
+    const api = window.__ReiseCockpitApi;
+    if (!sync || !api || typeof api.getLocalDirtyTs !== 'function') return false;
+    const bound = sync.getBoundTrip(SCOPE);
+    if (!bound?.tripId) return false;
+    const dirtyTs = api.getLocalDirtyTs();
+    const syncedTs = bound.syncedAt ? Date.parse(bound.syncedAt) : 0;
+    return dirtyTs > 0 && (!syncedTs || dirtyTs > syncedTs + 1500);
+  }
+
+  function updateHeaderCloudBadge() {
+    const sync = window.ReiseCloudSync;
+    const badge = document.getElementById('header-cloud-sync-badge');
+    const btn = document.getElementById('header-cloud-sync-btn');
+    const tabDot = document.getElementById('rc-tab-sync-dot');
+    const hdrDot = document.getElementById('rc-header-sync-dot');
+    if (!sync || !sync.isConfigured()) {
+      if (btn) btn.classList.add('hidden');
+      return;
+    }
+    if (btn) btn.classList.remove('hidden');
+    const session = sync.getSession();
+    const bound = sync.getBoundTrip(SCOPE);
+    const pendingCnt = Math.max(
+      Number(uiState.pendingSubsCount || 0),
+      (uiState.submissions || []).filter(s => s.status === 'pending').length
+    );
+    const hasNewerRemote = Boolean(bound?.tripId && uiState.remoteRevision > Number(bound.revision || 0));
+    const dirty = Boolean(session && bound?.tripId && hasUnsavedLocalChanges());
+
+    if (badge) {
+      if (pendingCnt > 0) {
+        badge.textContent = String(pendingCnt);
+        badge.style.background = '#ef4444';
+        badge.classList.remove('hidden');
+        if (btn) btn.title = `Cloud-Sync: ${pendingCnt} offene Teilnehmer-Zuarbeit(en)`;
+      } else if (hasNewerRemote) {
+        badge.textContent = '↓';
+        badge.style.background = '#f59e0b';
+        badge.classList.remove('hidden');
+        if (btn) btn.title = `Cloud-Sync: Neuer Stand (Rev. ${uiState.remoteRevision}) verfügbar`;
+      } else if (dirty) {
+        badge.textContent = '↑';
+        badge.style.background = '#0284c7';
+        badge.classList.remove('hidden');
+        if (btn) btn.title = 'Cloud-Sync: Lokale Änderungen noch nicht in der Cloud gespeichert';
+      } else {
+        badge.classList.add('hidden');
+        if (btn) btn.title = session ? 'Reise-Cloud-Sync (aktuell)' : 'Reise-Cloud-Sync (nicht angemeldet)';
+      }
+    }
+    const dotActive = pendingCnt > 0 || hasNewerRemote || dirty;
+    if (tabDot) tabDot.classList.toggle('hidden', !dotActive);
+    if (hdrDot) hdrDot.classList.toggle('hidden', !dotActive);
+  }
 
   function esc(str) {
     return String(str == null ? '' : str)
@@ -192,14 +253,58 @@
         <summary style="cursor:pointer; font-size:13px; font-weight:700;">👥 Verbundene Mitglieder (${uiState.members.length})</summary>
         <div style="margin-top:6px; display:flex; flex-direction:column; gap:4px;">
           ${uiState.members.map(m => `
-            <div style="display:flex; justify-content:space-between; align-items:center; font-size:12.5px; padding:4px 0;">
-              <span>${m.role === 'leader' ? '👑' : '👤'} ${esc(m.participant_name || (m.role === 'leader' ? 'Reiseleiter' : 'Teilnehmer'))} <span class="muted-xs">(${esc(m.role)})</span></span>
-              ${m.role === 'member' ? `<button type="button" class="btn btn-secondary btn-xs" data-sb-kick="${esc(m.user_id)}" ${uiState.busy ? 'disabled' : ''}>Entfernen</button>` : ''}
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px; padding:4px 0;">
+              <span>${m.role === 'leader' ? '👑' : '👤'} ${esc(m.participant_name || (m.role === 'leader' ? 'Reiseleiter' : 'Noch nicht zugeordnet'))} <span class="muted-xs">(${esc(m.role)})</span></span>
+              ${m.role === 'member' ? `
+                <span style="display:flex; gap:4px;">
+                  ${m.participant_name ? `<button type="button" class="btn btn-secondary btn-xs" data-sb-reset-name="${esc(m.user_id)}" ${uiState.busy ? 'disabled' : ''} title="Teilnehmer darf seinen Namen neu wählen">Name freigeben</button>` : ''}
+                  <button type="button" class="btn btn-secondary btn-xs" data-sb-kick="${esc(m.user_id)}" ${uiState.busy ? 'disabled' : ''}>Entfernen</button>
+                </span>
+              ` : ''}
             </div>
           `).join('')}
         </div>
       </details>
     ` : '';
+
+    const activeInvites = (uiState.invites || []).filter(inv => !inv.revoked && (!inv.expires_at || Date.parse(inv.expires_at) > Date.now()));
+    const invitesHtml = activeInvites.length > 0 ? `
+      <details style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px;">
+        <summary style="cursor:pointer; font-size:13px; font-weight:700;">🔑 Aktive Einladungscodes (${activeInvites.length})</summary>
+        <div style="margin-top:6px; display:flex; flex-direction:column; gap:4px;">
+          ${activeInvites.map(inv => `
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; flex-wrap:wrap; font-size:12.5px; padding:4px 0;">
+              <span><code>${esc(inv.code_hint || 'RC-****')}</code> · <span class="muted-xs">${esc(inv.uses || 0)}/${esc(inv.max_uses || 30)} genutzt · bis ${esc(formatTs(inv.expires_at))}</span></span>
+              <button type="button" class="btn btn-secondary btn-xs" data-sb-revoke-invite="${esc(inv.id)}" style="color:var(--danger);" ${uiState.busy ? 'disabled' : ''}>Widerrufen</button>
+            </div>
+          `).join('')}
+        </div>
+      </details>
+    ` : '';
+
+    const dirtyBannerHtml = (bound && hasUnsavedLocalChanges()) ? `
+      <div class="rc-cloud-banner warn" style="margin-bottom:8px; font-size:12.5px;">
+        ⬆️ <strong>Lokale Änderungen noch nicht in der Cloud:</strong> Tippe auf „In Cloud speichern“, damit Teilnehmer den aktuellen Stand sehen.
+      </div>
+    ` : '';
+    const newerRemoteBannerHtml = (bound && uiState.remoteRevision > Number(bound.revision || 0)) ? `
+      <div class="rc-cloud-banner warn" style="margin-bottom:8px; font-size:12.5px;">
+        ⬇️ <strong>Neuerer Cloud-Stand verfügbar:</strong> Cloud ist Rev. ${esc(uiState.remoteRevision)} (lokal Rev. ${esc(bound.revision || 1)}).
+      </div>
+    ` : '';
+
+    const joinByInviteHtml = `
+      <details ${!bound ? 'open' : ''} style="margin-top:8px; border-top:1px dashed var(--border); padding-top:8px;">
+        <summary style="cursor:pointer; font-size:13px; font-weight:700;">🔗 Einladungscode erhalten? Reise als Teilnehmer beitreten</summary>
+        <div style="margin-top:6px;">
+          <div style="display:flex; gap:6px;">
+            <input type="text" id="sb-cockpit-join-code" class="input-field input-compact" style="flex:1;" placeholder="z. B. RC-7X4K-9M2P" value="${esc(uiState.inviteJoinInput)}" autocomplete="off" autocapitalize="characters" spellcheck="false">
+            <button type="button" class="btn btn-primary btn-sm" id="sb-cockpit-join-btn" ${uiState.busy ? 'disabled' : ''}>🔗 Beitreten</button>
+          </div>
+          <div class="muted-xs" style="margin-top:4px;">Trittst du als Teilnehmer bei, wechselt die App automatisch in den Teilnehmer-Modus.</div>
+        </div>
+      </details>
+    `;
 
     root.innerHTML = `
       <div class="flex-between mb-xs" style="gap:8px; flex-wrap:wrap;">
@@ -207,6 +312,8 @@
         <span class="muted-xs">Angemeldet: <strong>${esc(session.user.email)}</strong></span>
       </div>
       ${statusHtml}
+      ${dirtyBannerHtml}
+      ${newerRemoteBannerHtml}
       <div class="muted-xs mb-xs">
         ${bound
           ? `Verknüpfte Cloud-Reise: <strong>${esc(bound.tripName || bound.tripId)}</strong> (Rev. ${esc(bound.revision || 1)})`
@@ -224,12 +331,15 @@
       ${subsHtml}
       ${tripsSelectHtml}
       ${membersHtml}
+      ${invitesHtml}
+      ${joinByInviteHtml}
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-top:10px; border-top:1px solid var(--border); padding-top:8px;">
         ${bound ? `<button type="button" class="btn btn-secondary btn-xs" id="sb-cockpit-delete-trip" style="color:var(--danger);" ${uiState.busy ? 'disabled' : ''}>🗑️ Reise aus Cloud löschen</button>` : ''}
         <button type="button" class="btn btn-secondary btn-xs" id="sb-cockpit-logout" ${uiState.busy ? 'disabled' : ''}>Abmelden</button>
         <button type="button" class="btn btn-secondary btn-xs" id="sb-cockpit-delete-account" style="color:var(--danger); margin-left:auto;" ${uiState.busy ? 'disabled' : ''}>🗑️ Cloud-Konto löschen</button>
       </div>
     `;
+    updateHeaderCloudBadge();
     bindEvents();
   }
 
@@ -252,15 +362,53 @@
     const sync = window.ReiseCloudSync;
     if (!sync || !sync.isConfigured() || !sync.getSession()) return;
     uiState.myTrips = await sync.listMyTrips().catch(() => []);
+    const cap = typeof sync.getRoleCapability === 'function' ? sync.getRoleCapability() : { isLeader: false, isMemberOnly: false };
+    if (cap.isMemberOnly && !cap.isLeader) {
+      try { localStorage.setItem('reisecockpit_play_role_v1', 'client'); } catch (_) {}
+      window.location.replace('./client.html');
+      return;
+    }
     const bound = sync.getBoundTrip(SCOPE);
     if (bound && bound.tripId) {
+      const matched = uiState.myTrips.find(t => t.trip_id === bound.tripId);
+      if (matched) uiState.remoteRevision = Number(matched.revision || 0);
       uiState.submissions = await sync.listSubmissions(bound.tripId).catch(() => []);
+      uiState.pendingSubsCount = uiState.submissions.filter(s => s.status === 'pending').length;
       uiState.members = await sync.listMembers(bound.tripId).catch(() => []);
+      uiState.invites = await sync.listInvites(bound.tripId).catch(() => []);
     } else {
       uiState.submissions = [];
+      uiState.pendingSubsCount = 0;
       uiState.members = [];
+      uiState.invites = [];
+      uiState.remoteRevision = 0;
     }
+    updateHeaderCloudBadge();
     renderPanel();
+  }
+
+  async function checkCloudStatusLightweight({ silent = true } = {}) {
+    const sync = window.ReiseCloudSync;
+    if (!sync || !sync.isConfigured() || !sync.getSession() || navigator.onLine === false) return;
+    const bound = sync.getBoundTrip(SCOPE);
+    if (!bound?.tripId) return;
+    const now = Date.now();
+    if (silent && now - uiState.lastStatusCheckMs < 30000) return;
+    uiState.lastStatusCheckMs = now;
+
+    const status = await sync.getTripSyncStatus(bound.tripId).catch(() => null);
+    if (!status) return;
+    const prevPending = uiState.pendingSubsCount;
+    uiState.remoteRevision = Number(status.revision || 0);
+    uiState.pendingSubsCount = Number(status.pending_submissions_count || 0);
+    updateHeaderCloudBadge();
+    if (uiState.pendingSubsCount > 0 && uiState.pendingSubsCount > prevPending) {
+      toast(`📥 ${uiState.pendingSubsCount} neue Teilnehmer-Zuarbeit(en) eingegangen`);
+      await refreshCloudMeta();
+    } else if (uiState.remoteRevision > Number(bound.revision || 0)) {
+      toast(`⬇️ Neuerer Cloud-Stand (Rev. ${uiState.remoteRevision}) verfügbar`);
+      renderPanel();
+    }
   }
 
   async function handlePushTrip() {
@@ -270,7 +418,8 @@
     const bound = sync.getBoundTrip(SCOPE);
 
     let tripId = bound?.tripId || '';
-    let nextRev = Number(bound?.revision || 0) + 1;
+    const expectedRev = Number(bound?.revision || 0);
+    let nextRev = expectedRev + 1;
 
     if (!tripId) {
       const created = await sync.createTrip({
@@ -281,46 +430,79 @@
       tripId = created.trip_id;
       nextRev = Number(created.revision || 1);
     } else {
-      const updated = await sync.updateTrip({
-        tripId,
-        tripName: st.tripName || 'Neue Reise',
-        stateJson: st,
-        nextRevision: nextRev
-      });
-      nextRev = Number(updated.revision || nextRev);
+      try {
+        const updated = await sync.updateTrip({
+          tripId,
+          tripName: st.tripName || 'Neue Reise',
+          stateJson: st,
+          expectedRevision: expectedRev,
+          nextRevision: nextRev
+        });
+        nextRev = Number(updated.revision || nextRev);
+      } catch (err) {
+        if (err && err.code === 'REVISION_CONFLICT') {
+          const remoteRev = Number(err.remoteRevision || nextRev);
+          const overwrite = confirm(
+            `⚠️ Revisions-Konflikt!\n\nIn der Cloud liegt bereits Revision ${remoteRev} (dein lokaler Stand basiert auf Revision ${expectedRev}).\n\nOK = Cloud-Stand trotzdem mit deinem lokalen Stand überschreiben\nAbbrechen = Vorgang abbrechen, um zuerst „Aus Cloud laden“ auszuführen`
+          );
+          if (!overwrite) {
+            uiState.remoteRevision = remoteRev;
+            setStatus(`⚠️ Speichern abgebrochen – Cloud ist bereits auf Rev. ${remoteRev}. Lade ggf. zuerst den Cloud-Stand.`, 'error');
+            return;
+          }
+          const updated = await sync.updateTrip({
+            tripId,
+            tripName: st.tripName || 'Neue Reise',
+            stateJson: st,
+            nextRevision: remoteRev + 1,
+            force: true
+          });
+          nextRev = Number(updated.revision || (remoteRev + 1));
+        } else {
+          throw err;
+        }
+      }
     }
 
-    // Belegfotos hochladen (Ausgaben & Beleg-Posteingang)
+    // Delta-Upload: nur noch nicht hochgeladene Belegfotos übertragen
     const receiptIds = Array.from(new Set([
       ...(st.expenses || []).map(e => e && e.receiptId),
       ...(st.receiptInbox || []).map(i => i && i.receiptId)
     ].filter(Boolean)));
+    const missingReceiptIds = receiptIds.filter(rid => !sync.hasUploadedFile(tripId, `receipts/${rid}.jpg`));
     let uploadedReceipts = 0;
-    if (receiptIds.length > 0 && typeof api.exportReceipts === 'function') {
-      const recMap = await api.exportReceipts(receiptIds);
+    if (missingReceiptIds.length > 0 && typeof api.exportReceipts === 'function') {
+      const recMap = await api.exportReceipts(missingReceiptIds);
       for (const [rid, rec] of Object.entries(recMap || {})) {
         if (rec && rec.dataUrl) {
-          await sync.uploadDataUrl(`${tripId}/receipts/${rid}.jpg`, rec.dataUrl);
+          const relPath = `receipts/${rid}.jpg`;
+          await sync.uploadDataUrl(`${tripId}/${relPath}`, rec.dataUrl);
+          sync.markUploadedFile(tripId, relPath);
           uploadedReceipts++;
         }
       }
     }
 
-    // Reiseunterlagen (PDFs/Dokumente) hochladen
+    // Delta-Upload: nur noch nicht hochgeladene Reiseunterlagen (PDFs/Dokumente) übertragen
     const docIds = Array.from(new Set(
       (st.travelPlan?.documents || []).map(d => d && d.blobId).filter(Boolean)
     ));
+    const missingDocIds = docIds.filter(did => !sync.hasUploadedFile(tripId, `docs/${did}.bin`));
     let uploadedDocs = 0;
-    if (docIds.length > 0 && typeof api.exportDocuments === 'function') {
-      const docMap = await api.exportDocuments(docIds);
+    if (missingDocIds.length > 0 && typeof api.exportDocuments === 'function') {
+      const docMap = await api.exportDocuments(missingDocIds);
       for (const [did, doc] of Object.entries(docMap || {})) {
         if (doc && doc.dataUrl) {
-          await sync.uploadDataUrl(`${tripId}/docs/${did}.bin`, doc.dataUrl);
+          const relPath = `docs/${did}.bin`;
+          await sync.uploadDataUrl(`${tripId}/${relPath}`, doc.dataUrl);
+          sync.markUploadedFile(tripId, relPath);
           uploadedDocs++;
         }
       }
     }
 
+    if (typeof api.clearLocalDirtyFlag === 'function') api.clearLocalDirtyFlag();
+    uiState.remoteRevision = nextRev;
     sync.setBoundTrip(SCOPE, {
       tripId,
       tripName: st.tripName || 'Neue Reise',
@@ -329,31 +511,46 @@
     });
     await refreshCloudMeta();
     const extras = [];
-    if (uploadedReceipts > 0) extras.push(`${uploadedReceipts} Belegfoto(s)`);
-    if (uploadedDocs > 0) extras.push(`${uploadedDocs} Unterlage(n)`);
+    if (uploadedReceipts > 0) extras.push(`${uploadedReceipts} neue(s) Belegfoto(s)`);
+    if (uploadedDocs > 0) extras.push(`${uploadedDocs} neue Unterlage(n)`);
     const extra = extras.length > 0 ? ` inkl. ${extras.join(' & ')}` : '';
     setStatus(`☁️ Reise „${st.tripName || 'Reise'}“ in der Cloud gespeichert (Rev. ${nextRev}${extra}) ✓`, 'ok');
     toast(`☁️ In Cloud gespeichert (Rev. ${nextRev}) ✓`);
   }
 
-  async function handlePullTrip() {
+  async function pullSpecificTrip(tripId, { skipConfirm = false } = {}) {
     const api = window.__ReiseCockpitApi;
     const sync = window.ReiseCloudSync;
-    const bound = sync.getBoundTrip(SCOPE);
-    if (!bound?.tripId) return;
-    if (!confirm('Lokalen Stand durch den aktuellen Cloud-Stand ersetzen?')) return;
+    if (!tripId) return;
 
-    const row = await sync.getTrip(bound.tripId);
+    const bound = sync.getBoundTrip(SCOPE);
+    if (!skipConfirm) {
+      const status = await sync.getTripSyncStatus(tripId).catch(() => null);
+      const localRev = Number(bound?.revision || 0);
+      const remoteRev = status ? Number(status.revision || 0) : 0;
+      const dirtyWarn = hasUnsavedLocalChanges()
+        ? '\n⚠️ ACHTUNG: Du hast ungespeicherte lokale Änderungen, die dabei verloren gehen!'
+        : '';
+      const olderWarn = (remoteRev > 0 && bound?.tripId === tripId && remoteRev <= localRev)
+        ? `\nℹ️ Hinweis: Cloud-Stand (Rev. ${remoteRev}) ist nicht neuer als dein lokaler Stand (Rev. ${localRev}).`
+        : '';
+      const revInfo = remoteRev > 0 ? `\nLokal: Rev. ${localRev} → Cloud: Rev. ${remoteRev}` : '';
+      if (!confirm(`Lokalen Stand durch den Cloud-Stand ersetzen?${revInfo}${dirtyWarn}${olderWarn}`)) return;
+    }
+
+    const row = await sync.getTrip(tripId);
     const remoteState = row.state_json || {};
     const receiptIds = Array.from(new Set([
       ...(remoteState.expenses || []).map(e => e && e.receiptId),
       ...(remoteState.receiptInbox || []).map(i => i && i.receiptId)
     ].filter(Boolean)));
     for (const rid of receiptIds) {
+      const relPath = `receipts/${rid}.jpg`;
+      sync.markUploadedFile(row.id, relPath);
       const existing = await api.getReceipt(rid);
       if (!existing) {
         try {
-          const dataUrl = await sync.downloadAsDataUrl(`${bound.tripId}/receipts/${rid}.jpg`);
+          const dataUrl = await sync.downloadAsDataUrl(`${row.id}/${relPath}`);
           await api.saveReceipt({ id: rid, dataUrl, fileName: `${rid}.jpg`, ocrText: '' });
         } catch (_) {}
       }
@@ -363,10 +560,12 @@
       const docs = Array.isArray(remoteState.travelPlan?.documents) ? remoteState.travelPlan.documents : [];
       for (const doc of docs) {
         if (!doc || !doc.blobId) continue;
+        const relPath = `docs/${doc.blobId}.bin`;
+        sync.markUploadedFile(row.id, relPath);
         const existing = await api.getDocument(doc.blobId);
         if (!existing) {
           try {
-            const dataUrl = await sync.downloadAsDataUrl(`${bound.tripId}/docs/${doc.blobId}.bin`);
+            const dataUrl = await sync.downloadAsDataUrl(`${row.id}/${relPath}`);
             await api.saveDocument({
               id: doc.blobId,
               dataUrl,
@@ -380,14 +579,23 @@
     }
 
     api.applyRemoteState(remoteState);
+    uiState.remoteRevision = Number(row.revision || 1);
     sync.setBoundTrip(SCOPE, {
       tripId: row.id,
       tripName: row.trip_name,
       revision: row.revision,
       syncedAt: new Date().toISOString()
     });
+    await refreshCloudMeta();
     setStatus(`⬇️ Cloud-Stand „${row.trip_name}“ (Rev. ${row.revision}) geladen ✓`, 'ok');
     toast(`⬇️ Cloud-Stand geladen ✓`);
+  }
+
+  async function handlePullTrip() {
+    const sync = window.ReiseCloudSync;
+    const bound = sync.getBoundTrip(SCOPE);
+    if (!bound?.tripId) return;
+    await pullSpecificTrip(bound.tripId, { skipConfirm: false });
   }
 
   async function handleAcceptSubmission(subId) {
@@ -409,7 +617,10 @@
             fileName: exp.receiptFileName || `${exp.receiptId}.jpg`,
             ocrText: exp.receiptOcrText || ''
           });
-          await sync.uploadDataUrl(`${bound.tripId}/receipts/${exp.receiptId}.jpg`, dataUrl).catch(() => {});
+          const relPath = `receipts/${exp.receiptId}.jpg`;
+          await sync.uploadDataUrl(`${bound.tripId}/${relPath}`, dataUrl).then(() => {
+            sync.markUploadedFile(bound.tripId, relPath);
+          }).catch(() => {});
         } catch (_) {}
       }
     }
@@ -424,8 +635,12 @@
     }
     await sync.updateSubmissionStatus(subId, 'accepted', 'Übernommen');
     await refreshCloudMeta();
-    setStatus(`✅ Zuarbeit von ${sub.participant_name || 'Teilnehmer'} übernommen (${summaryText}) – jetzt ggf. „In Cloud speichern“ tippen.`, 'ok');
     toast(`✅ Zuarbeit übernommen (${summaryText}) ✓`);
+    if (confirm(`✅ Zuarbeit von ${sub.participant_name || 'Teilnehmer'} übernommen (${summaryText}).\n\nAktualisierten Reisestand jetzt direkt in der Cloud speichern, damit alle Teilnehmer ihn sofort sehen?`)) {
+      await handlePushTrip();
+    } else {
+      setStatus(`✅ Zuarbeit von ${sub.participant_name || 'Teilnehmer'} übernommen (${summaryText}) – bitte bald „In Cloud speichern“ tippen.`, 'ok');
+    }
   }
 
   function bindEvents() {
@@ -481,6 +696,7 @@
       const bound = sync.getBoundTrip(SCOPE);
       if (!bound?.tripId) return;
       uiState.lastInvite = await sync.createInvite(bound.tripId, 72, 30);
+      await refreshCloudMeta();
       setStatus('🔑 Einladungscode erstellt – teile ihn mit deinen Teilnehmern.', 'ok');
     }));
 
@@ -519,21 +735,64 @@
     if (sel) {
       sel.addEventListener('change', () => {
         const val = sel.value;
+        const prevBound = sync.getBoundTrip(SCOPE);
         if (!val) {
-          sync.setBoundTrip(SCOPE, null);
-        } else {
-          const found = uiState.myTrips.find(t => t.trip_id === val);
-          if (found) {
-            sync.setBoundTrip(SCOPE, {
-              tripId: found.trip_id,
-              tripName: found.trip_name,
-              revision: found.revision
-            });
+          if (prevBound?.tripId && !confirm('Cloud-Verknüpfung lösen, um die aktuelle lokale Reise als neue Cloud-Reise anzulegen?')) {
+            sel.value = prevBound.tripId;
+            return;
           }
+          sync.setBoundTrip(SCOPE, null);
+          withBusy(refreshCloudMeta);
+          return;
         }
-        withBusy(refreshCloudMeta);
+        const found = uiState.myTrips.find(t => t.trip_id === val);
+        const dirtyWarn = hasUnsavedLocalChanges()
+          ? '\n⚠️ ACHTUNG: Ungespeicherte lokale Änderungen an deiner aktuellen Reise gehen dabei verloren!'
+          : '';
+        if (!confirm(`Cloud-Reise „${found?.trip_name || 'Reise'}“ (Rev. ${found?.revision || 1}) jetzt laden und den lokalen Stand ersetzen?${dirtyWarn}`)) {
+          sel.value = prevBound?.tripId || '';
+          return;
+        }
+        withBusy(() => pullSpecificTrip(val, { skipConfirm: true }));
       });
     }
+
+    const joinInputEl = document.getElementById('sb-cockpit-join-code');
+    if (joinInputEl) {
+      joinInputEl.addEventListener('input', () => { uiState.inviteJoinInput = joinInputEl.value; });
+    }
+    on('sb-cockpit-join-btn', () => {
+      const code = (document.getElementById('sb-cockpit-join-code')?.value || uiState.inviteJoinInput || '').trim();
+      uiState.inviteJoinInput = code;
+      withBusy(async () => {
+        if (!code) throw new Error('Bitte einen Einladungscode eingeben.');
+        const joined = await sync.joinTripByCode(code, '');
+        uiState.inviteJoinInput = '';
+        await sync.listMyTrips().catch(() => []);
+        if (joined && joined.role !== 'leader') {
+          try {
+            localStorage.setItem('reisecockpit_sb_pending_client_pull_v1', joined.trip_id);
+            const capNow = typeof sync.getRoleCapability === 'function' ? sync.getRoleCapability() : { isLeader: false };
+            if (!capNow.isLeader) {
+              localStorage.setItem('reisecockpit_play_role_v1', 'client');
+            }
+          } catch (_) {}
+          sync.setBoundTrip('client', {
+            tripId: joined.trip_id,
+            tripName: joined.trip_name || 'Reise',
+            revision: 0,
+            role: 'member'
+          });
+          toast('✅ Beigetreten – wechsle in den Teilnehmer-Modus…');
+          window.location.replace('./client.html');
+          return;
+        }
+        if (joined && joined.trip_id) {
+          toast('👑 Du bist bereits der Reiseleiter dieser Reise – lade Cloud-Stand…');
+          await pullSpecificTrip(joined.trip_id, { skipConfirm: true });
+        }
+      });
+    });
 
     on('sb-cockpit-delete-trip', () => withBusy(async () => {
       const bound = sync.getBoundTrip(SCOPE);
@@ -571,9 +830,30 @@
     });
     document.querySelectorAll('[data-sb-reject]').forEach(btn => {
       btn.addEventListener('click', () => withBusy(async () => {
-        await sync.updateSubmissionStatus(btn.getAttribute('data-sb-reject'), 'rejected', 'Abgelehnt');
+        const reason = prompt('Grund für die Ablehnung (optional – wird dem Teilnehmer angezeigt):', '');
+        if (reason === null) return;
+        await sync.updateSubmissionStatus(btn.getAttribute('data-sb-reject'), 'rejected', String(reason || '').trim() || 'Abgelehnt');
         await refreshCloudMeta();
-        toast('Zuarbeit verworfen');
+        toast('Zuarbeit abgelehnt ✓');
+      }));
+    });
+    document.querySelectorAll('[data-sb-reset-name]').forEach(btn => {
+      btn.addEventListener('click', () => withBusy(async () => {
+        const bound = sync.getBoundTrip(SCOPE);
+        if (!bound?.tripId) return;
+        if (!confirm('Teilnehmer-Zuordnung freigeben? Der Nutzer kann beim nächsten Abruf seinen Namen neu auswählen.')) return;
+        await sync.leaderResetMemberName(bound.tripId, btn.getAttribute('data-sb-reset-name'));
+        await refreshCloudMeta();
+        toast('Namenszuordnung freigegeben ✓');
+      }));
+    });
+    document.querySelectorAll('[data-sb-revoke-invite]').forEach(btn => {
+      btn.addEventListener('click', () => withBusy(async () => {
+        if (!confirm('Diesen Einladungscode sofort widerrufen? Neue Beitritte damit sind dann nicht mehr möglich.')) return;
+        await sync.revokeInvite(btn.getAttribute('data-sb-revoke-invite'));
+        uiState.lastInvite = null;
+        await refreshCloudMeta();
+        toast('Einladungscode widerrufen ✓');
       }));
     });
     document.querySelectorAll('[data-sb-kick]').forEach(btn => {
@@ -589,9 +869,26 @@
   }
 
   function boot() {
+    const sync = window.ReiseCloudSync;
+    if (sync && sync.getSession()) {
+      const cap = typeof sync.getRoleCapability === 'function' ? sync.getRoleCapability() : { isLeader: false, isMemberOnly: false };
+      if (cap.isMemberOnly && !cap.isLeader) {
+        try { localStorage.setItem('reisecockpit_play_role_v1', 'client'); } catch (_) {}
+        window.location.replace('./client.html');
+        return;
+      }
+    }
     renderPanel();
-    if (window.ReiseCloudSync && window.ReiseCloudSync.isConfigured() && window.ReiseCloudSync.getSession() && navigator.onLine !== false) {
-      refreshCloudMeta().catch(() => {});
+    updateHeaderCloudBadge();
+    window.addEventListener('rc-state-saved', () => updateHeaderCloudBadge());
+    window.addEventListener('online', () => checkCloudStatusLightweight({ silent: true }).catch(() => {}));
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') {
+        checkCloudStatusLightweight({ silent: true }).catch(() => {});
+      }
+    });
+    if (sync && sync.isConfigured() && sync.getSession() && navigator.onLine !== false) {
+      refreshCloudMeta().then(() => checkCloudStatusLightweight({ silent: true })).catch(() => {});
     }
   }
 
