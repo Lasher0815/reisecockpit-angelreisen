@@ -713,11 +713,11 @@
     on('sb-cockpit-share-invite', () => {
       if (!uiState.lastInvite?.code) return;
       const bound = sync.getBoundTrip(SCOPE);
-      const text = `Einladung zur Reise „${bound?.tripName || 'ReiseCockpit'}“:\n\n1. Öffne ReiseCockpit im Teilnehmer-Modus\n2. Melde dich unter Cloud-Sync an\n3. Gib diesen Einladungscode ein:\n\n${uiState.lastInvite.code}`;
+      const text = `Einladung zur Reise „${bound?.tripName || 'ReiseCockpit Angelreisen'}“:\n\n1. Öffne ReiseCockpit Angelreisen im Teilnehmer-Modus\n2. Melde dich unter Cloud-Sync an\n3. Gib diesen Einladungscode ein:\n\n${uiState.lastInvite.code}`;
       if (window.AndroidBridge && typeof window.AndroidBridge.shareSettlement === 'function') {
-        window.AndroidBridge.shareSettlement('ReiseCockpit Einladungscode', text);
+        window.AndroidBridge.shareSettlement('ReiseCockpit Angelreisen Einladungscode', text);
       } else if (navigator.share) {
-        navigator.share({ title: 'ReiseCockpit Einladungscode', text }).catch(() => {});
+        navigator.share({ title: 'ReiseCockpit Angelreisen Einladungscode', text }).catch(() => {});
       } else {
         toast(uiState.lastInvite.code);
       }

@@ -1,5 +1,5 @@
 // ReiseCockpit Play-Store PWA Service Worker (iPhone / Safari / Web-Test)
-const CACHE_NAME = 'reisecockpit-play-pwa-20261212104024';
+const CACHE_NAME = 'reisecockpit-play-pwa-20261212125644';
 
 const APP_SHELL = [
   './',
@@ -7,6 +7,7 @@ const APP_SHELL = [
   './cockpit.html',
   './client.html',
   './legal.html',
+  './delete-account.html',
   './supabase_config.js',
   './supabase_sync.js',
   './cockpit_cloud_ui.js',

@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <meta name="theme-color" content="#0284c7">
+  <title>ReiseCockpit Angelreisen – Cloud-Konto &amp; Daten löschen</title>
+  <style>
+    :root {
+      color-scheme: light;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --soft: #f8fafc;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #e2e8f0;
+      --primary: #0284c7;
+      --danger: #dc2626;
+      --danger-bg: #fef2f2;
+      --danger-border: #fca5a5;
+      --ok: #047857;
+      --ok-bg: #ecfdf5;
+      --ok-border: #6ee7b7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        color-scheme: dark;
+        --bg: #0f172a;
+        --card: #1e293b;
+        --soft: #172033;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --border: #334155;
+        --primary: #38bdf8;
+        --danger: #f87171;
+        --danger-bg: rgba(220, 38, 38, 0.14);
+        --danger-border: rgba(248, 113, 113, 0.45);
+        --ok: #34d399;
+        --ok-bg: rgba(16, 185, 129, 0.14);
+        --ok-border: rgba(52, 211, 153, 0.45);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--text);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+      font-size: 14.5px;
+      line-height: 1.55;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      background: linear-gradient(135deg, #0f4c81, #0284c7);
+      color: #fff;
+      padding: calc(14px + env(safe-area-inset-top, 0px)) 16px 14px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      z-index: 10;
+    }
+    .back-btn {
+      background: rgba(255, 255, 255, 0.18);
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      color: #fff;
+      border-radius: 10px;
+      padding: 6px 12px;
+      font-weight: 700;
+      font-size: 13.5px;
+      cursor: pointer;
+      text-decoration: none;
+    }
+    h1 {
+      margin: 0;
+      font-size: 18px;
+      font-weight: 800;
+    }
+    main {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: 16px 16px calc(32px + env(safe-area-inset-bottom, 0px));
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px;
+    }
+    .card h2 {
+      margin: 0 0 8px;
+      font-size: 16px;
+      color: var(--primary);
+    }
+    .card p, .card ul, .card ol {
+      margin: 0 0 8px;
+    }
+    .card ul, .card ol {
+      padding-left: 20px;
+    }
+    .card li {
+      margin-bottom: 4px;
+    }
+    .muted {
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+    .input {
+      flex: 1;
+      min-width: 190px;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--soft);
+      color: var(--text);
+      font: inherit;
+    }
+    .btn {
+      border: none;
+      border-radius: 10px;
+      padding: 10px 14px;
+      font: inherit;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .btn-primary {
+      background: #0284c7;
+      color: #fff;
+    }
+    .btn-danger {
+      background: #dc2626;
+      color: #fff;
+    }
+    .btn-secondary {
+      background: transparent;
+      border: 1px solid var(--border);
+      color: var(--text);
+    }
+    .banner {
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13.5px;
+      margin-top: 10px;
+      border: 1px solid var(--ok-border);
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+    .banner.err {
+      border-color: var(--danger-border);
+      background: var(--danger-bg);
+      color: var(--danger);
+    }
+    .danger-box {
+      margin-top: 12px;
+      padding: 12px;
+      border-radius: 10px;
+      border: 1px solid var(--danger-border);
+      background: var(--danger-bg);
+    }
+    .check-row {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      font-size: 13.5px;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .check-row input {
+      margin-top: 3px;
+      width: 17px;
+      height: 17px;
+    }
+    .hidden { display: none !important; }
+    code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12.5px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <a href="./legal.html" class="back-btn">← Datenschutz</a>
+    <h1>Cloud-Konto &amp; Daten löschen</h1>
+  </header>
+
+  <main>
+    <section class="card">
+      <h2>ReiseCockpit Angelreisen – Kontolöschung (<code>de.reisecockpit.app</code>)</h2>
+      <p>
+        Hier kannst du dein optionales <strong>ReiseCockpit Angelreisen Cloud-Konto</strong> sowie alle zugehörigen Cloud-Daten vollständig und sofort löschen – auch wenn die App nicht mehr auf deinem Gerät installiert ist.
+      </p>
+      <p class="muted">
+        <strong>Welche Daten werden gelöscht?</strong> Deine E-Mail-Adresse (Auth-Konto), alle von dir als Reiseleiter gespeicherten Cloud-Reisen inkl. Einladungscodes, Belegfotos &amp; Reiseunterlagen sowie alle deine Mitgliedschaften, Teilnehmer-Zuarbeiten und hochgeladenen Belegfotos.<br>
+        <strong>Aufbewahrungsfrist:</strong> Keine – die Löschung erfolgt unmittelbar und endgültig.<br>
+        <strong>Lokale Daten:</strong> Offline auf deinem Smartphone gespeicherte Daten bleiben dort unberührt und werden durch Löschen der App-Daten bzw. Deinstallieren der App entfernt.
+      </p>
+    </section>
+
+    <section class="card">
+      <h2>1. Direkt hier online löschen (Sofort-Löschung)</h2>
+      <p class="muted">
+        Zur Sicherheit bestätigst du deine E-Mail-Adresse mit einem Einmalcode, damit niemand sonst dein Konto löschen kann.
+      </p>
+
+      <div id="del-step-auth">
+        <div class="row">
+          <input type="email" id="del-email" class="input" placeholder="deine@email.de" autocomplete="email">
+          <button type="button" id="del-send-otp" class="btn btn-primary">📧 Code senden</button>
+        </div>
+        <div id="del-otp-row" class="row hidden">
+          <input type="text" id="del-otp" class="input" inputmode="numeric" placeholder="Anmeldecode aus E-Mail" autocomplete="one-time-code">
+          <button type="button" id="del-verify-otp" class="btn btn-primary">🔓 Identität bestätigen</button>
+        </div>
+      </div>
+
+      <div id="del-step-confirm" class="hidden">
+        <div class="danger-box">
+          <p style="margin:0 0 8px;">
+            Angemeldet als <strong id="del-user-email">–</strong>.
+          </p>
+          <label class="check-row" for="del-confirm-check">
+            <input type="checkbox" id="del-confirm-check">
+            <span>Ich möchte mein ReiseCockpit Angelreisen Cloud-Konto und alle zugehörigen Cloud-Daten unwiderruflich löschen.</span>
+          </label>
+          <div class="row" style="margin-top:0;">
+            <button type="button" id="del-execute-btn" class="btn btn-danger" disabled>🗑️ Cloud-Konto endgültig löschen</button>
+            <button type="button" id="del-logout-btn" class="btn btn-secondary">Abbrechen &amp; abmelden</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="del-status" class="banner hidden"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Alternativ direkt in der App löschen</h2>
+      <ol>
+        <li>Öffne <strong>ReiseCockpit Angelreisen</strong> auf deinem Smartphone.</li>
+        <li>Gehe zu <strong>Verwaltung → 💾 Daten → ☁️ Reise-Cloud-Sync</strong> (Reiseleiter) bzw. Tab <strong>👤 Ich → ☁️ Reise-Cloud-Sync</strong> (Teilnehmer).</li>
+        <li>Tippe auf <strong>„🗑️ Cloud-Konto löschen“</strong> und bestätige den Dialog.</li>
+      </ol>
+      <p class="muted" style="margin-bottom:0;">
+        Bei Fragen oder wenn du keinen Zugriff mehr auf deine E-Mail-Adresse hast, wende dich an den Entwickler <strong>Ralph Brehm</strong> (<a href="mailto:lasher0605@gmail.com" style="color:var(--primary); font-weight:700;">lasher0605@gmail.com</a>). Weitere Informationen findest du unter <a href="./legal.html" style="color:var(--primary); font-weight:700;">Datenschutz &amp; Impressum</a>.
+      </p>
+    </section>
+  </main>
+
+  <script src="./supabase_config.js"></script>
+  <script src="./supabase_sync.js"></script>
+  <script>
+    (function () {
+      'use strict';
+      const sync = window.ReiseCloudSync;
+      const emailEl = document.getElementById('del-email');
+      const sendBtn = document.getElementById('del-send-otp');
+      const otpRow = document.getElementById('del-otp-row');
+      const otpEl = document.getElementById('del-otp');
+      const verifyBtn = document.getElementById('del-verify-otp');
+      const stepAuth = document.getElementById('del-step-auth');
+      const stepConfirm = document.getElementById('del-step-confirm');
+      const userEmailEl = document.getElementById('del-user-email');
+      const confirmCheck = document.getElementById('del-confirm-check');
+      const execBtn = document.getElementById('del-execute-btn');
+      const logoutBtn = document.getElementById('del-logout-btn');
+      const statusEl = document.getElementById('del-status');
+
+      let busy = false;
+      let otpSentTo = '';
+
+      function setStatus(msg, isError) {
+        if (!msg) {
+          statusEl.classList.add('hidden');
+          statusEl.textContent = '';
+          return;
+        }
+        statusEl.textContent = msg;
+        statusEl.classList.toggle('err', Boolean(isError));
+        statusEl.classList.remove('hidden');
+      }
+
+      function render() {
+        const sess = sync && sync.getSession ? sync.getSession() : null;
+        if (sess && sess.user && sess.user.email) {
+          stepAuth.classList.add('hidden');
+          stepConfirm.classList.remove('hidden');
+          userEmailEl.textContent = sess.user.email;
+          execBtn.disabled = busy || !confirmCheck.checked;
+          logoutBtn.disabled = busy;
+        } else {
+          stepAuth.classList.remove('hidden');
+          stepConfirm.classList.add('hidden');
+          otpRow.classList.toggle('hidden', !otpSentTo);
+          sendBtn.disabled = busy;
+          verifyBtn.disabled = busy;
+        }
+      }
+
+      async function runBusy(fn) {
+        if (busy) return;
+        busy = true;
+        render();
+        try {
+          await fn();
+        } catch (err) {
+          setStatus('Fehler: ' + (err && err.message ? err.message : String(err)), true);
+        } finally {
+          busy = false;
+          render();
+        }
+      }
+
+      confirmCheck.addEventListener('change', render);
+
+      sendBtn.addEventListener('click', () => runBusy(async () => {
+        const res = await sync.requestEmailOtp(emailEl.value);
+        otpSentTo = res.email;
+        emailEl.value = res.email;
+        otpEl.value = '';
+        setStatus('📧 Bestätigungscode wurde an ' + res.email + ' gesendet. Bitte Postfach (auch Spam) prüfen.', false);
+      }));
+
+      verifyBtn.addEventListener('click', () => runBusy(async () => {
+        await sync.verifyEmailOtp(emailEl.value || otpSentTo, otpEl.value);
+        otpSentTo = '';
+        confirmCheck.checked = false;
+        setStatus('✅ Identität bestätigt. Du kannst dein Cloud-Konto jetzt unten endgültig löschen.', false);
+      }));
+
+      execBtn.addEventListener('click', () => runBusy(async () => {
+        if (!confirmCheck.checked) return;
+        if (!confirm('Cloud-Konto und alle gespeicherten Cloud-Daten wirklich unwiderruflich löschen?')) return;
+        await sync.deleteMyAccount();
+        confirmCheck.checked = false;
+        emailEl.value = '';
+        otpEl.value = '';
+        setStatus('✅ Dein ReiseCockpit Angelreisen Cloud-Konto und alle zugehörigen Cloud-Daten wurden vollständig und endgültig gelöscht.', false);
+      }));
+
+      logoutBtn.addEventListener('click', () => runBusy(async () => {
+        await sync.signOut();
+        confirmCheck.checked = false;
+        setStatus('Abgemeldet. Es wurden keine Daten gelöscht.', false);
+      }));
+
+      render();
+    })();
+  </script>
+</body>
+</html>
