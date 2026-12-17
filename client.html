@@ -109,6 +109,121 @@
       font-size: 14px;
       font-weight: 700;
       cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .header-menu-wrap {
+      position: relative;
+    }
+    .header-overflow-menu {
+      position: absolute;
+      top: calc(100% + 6px);
+      right: 0;
+      min-width: 240px;
+      background: var(--bg-card);
+      color: var(--text-main);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.22);
+      padding: 6px;
+      z-index: 220;
+      display: none;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .header-overflow-menu.open {
+      display: flex;
+    }
+    .header-menu-item {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 9px 10px;
+      font-size: 13.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      text-align: left;
+    }
+    .header-menu-item:hover {
+      background: var(--bg-soft);
+    }
+    .header-menu-sep {
+      height: 1px;
+      background: var(--border);
+      margin: 4px 6px;
+    }
+    /* Profil-Akkordeon */
+    .profile-accordion {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: var(--bg-soft);
+      margin-bottom: 10px;
+      overflow: hidden;
+    }
+    .profile-accordion > summary {
+      list-style: none;
+      cursor: pointer;
+      padding: 11px 12px;
+      font-size: 13.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      user-select: none;
+    }
+    .profile-accordion > summary::-webkit-details-marker {
+      display: none;
+    }
+    .profile-accordion > summary::after {
+      content: '▾';
+      font-size: 12px;
+      color: var(--text-muted);
+      transition: transform 0.15s ease;
+    }
+    .profile-accordion:not([open]) > summary::after {
+      transform: rotate(-90deg);
+    }
+    .profile-accordion-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex: 1;
+      min-width: 0;
+    }
+    .profile-accordion-body {
+      padding: 4px 12px 12px;
+      border-top: 1px solid var(--border);
+      background: var(--bg-card);
+    }
+    .profile-sec-pill {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--bg-card);
+      color: var(--text-muted);
+      border: 1px solid var(--border);
+      white-space: nowrap;
+    }
+    .profile-sec-pill.warn {
+      background: var(--warn-light);
+      color: #b45309;
+      border-color: var(--warn);
+    }
+    [data-theme="dark"] .profile-sec-pill.warn {
+      color: #fde68a;
+    }
+    .profile-sec-pill.ok {
+      background: var(--ok-light);
+      color: var(--ok);
+      border-color: transparent;
     }
     .pending-bar {
       background: #fef3c7;
@@ -1022,6 +1137,18 @@
       padding: 2px 1px 4px;
     }
     .subtab-scroll::-webkit-scrollbar { display: none; }
+    .subtab-scroll.can-scroll-right:not(.can-scroll-left) {
+      -webkit-mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+      mask-image: linear-gradient(to right, #000 calc(100% - 28px), transparent 100%);
+    }
+    .subtab-scroll.can-scroll-left:not(.can-scroll-right) {
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 28px);
+      mask-image: linear-gradient(to right, transparent 0%, #000 28px);
+    }
+    .subtab-scroll.can-scroll-left.can-scroll-right {
+      -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+      mask-image: linear-gradient(to right, transparent 0%, #000 24px, #000 calc(100% - 24px), transparent 100%);
+    }
     .subtab-scroll .pill-btn {
       flex: 0 0 auto;
       white-space: nowrap;
@@ -1332,10 +1459,33 @@
       <div class="header-actions">
         <span id="header-offline-badge" class="offline-pill hidden" title="Keine Internetverbindung – Daten bleiben lokal gespeichert">📡 Offline</span>
         <button type="button" class="icon-btn hidden" id="btn-header-cloud-sync" data-action="client-cloud-refresh" title="Cloud-Stand abrufen">☁️</button>
-        <button type="button" class="icon-btn" id="btn-header-import" data-action="import-trip-json" title="Reisedatei (.json) importieren">📂</button>
-        <button type="button" class="icon-btn" id="btn-header-role" data-action="switch-app-role" title="Rolle wechseln (Reiseleiter / Teilnehmer)">🔀</button>
-        <button type="button" class="icon-btn" id="btn-header-lang" data-action="open-language-modal" title="Sprache wählen (DE / EN / IT / PL)" style="width:auto; padding:0 8px; font-size:12px; font-weight:800; white-space:nowrap;"><span data-rc-lang-badge data-no-i18n="1">🇩🇪 DE</span></button>
-        <button type="button" class="icon-btn" id="btn-theme" data-action="toggle-theme" title="Hell/Dunkel">🌙</button>
+        <div class="header-menu-wrap">
+          <button type="button" class="icon-btn" id="client-header-menu-btn" data-action="toggle-client-header-menu" aria-haspopup="menu" aria-expanded="false" aria-controls="client-header-overflow-menu" aria-label="Menü &amp; Einstellungen" title="Menü &amp; Einstellungen">⋯</button>
+          <div class="header-overflow-menu" id="client-header-overflow-menu" role="menu" aria-label="Menü">
+            <button type="button" class="header-menu-item" role="menuitem" id="btn-header-import" data-action="import-trip-json">
+              <span aria-hidden="true">📂</span>
+              <span>Reisedatei laden (.json)</span>
+            </button>
+            <button type="button" class="header-menu-item" role="menuitem" id="btn-header-role" data-action="switch-app-role">
+              <span aria-hidden="true">🔀</span>
+              <span>Rolle wechseln</span>
+            </button>
+            <button type="button" class="header-menu-item" role="menuitem" id="btn-header-lang" data-action="open-language-modal">
+              <span aria-hidden="true">🌐</span>
+              <span>Sprache</span>
+              <span data-rc-lang-label data-no-i18n="1" class="muted-xs" style="margin-left:auto; font-weight:700;">🇩🇪 Deutsch</span>
+            </button>
+            <button type="button" class="header-menu-item" role="menuitem" id="btn-theme" data-action="toggle-theme">
+              <span id="client-theme-icon" aria-hidden="true">🌙</span>
+              <span id="client-theme-label">Dunkelmodus aktivieren</span>
+            </button>
+            <div class="header-menu-sep" role="separator"></div>
+            <button type="button" class="header-menu-item" role="menuitem" data-action="open-legal-page">
+              <span aria-hidden="true">⚖️</span>
+              <span>Datenschutz &amp; Impressum</span>
+            </button>
+          </div>
+        </div>
       </div>
     </div>
   </header>
@@ -1592,82 +1742,105 @@
         <div id="profile-missing-banner" class="banner warn hidden"></div>
 
         <form id="profile-form">
-          <div class="section-label">Kontaktdaten</div>
-          <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label" for="prof-firstName">Vorname</label>
-              <input type="text" id="prof-firstName" class="input-field">
+          <details class="profile-accordion" id="prof-sec-contact" open>
+            <summary>
+              <span class="profile-accordion-title">👤 Kontaktdaten</span>
+              <span class="profile-sec-pill" id="prof-sec-contact-status"></span>
+            </summary>
+            <div class="profile-accordion-body">
+              <div class="grid-2 mt-xs">
+                <div class="form-group">
+                  <label class="form-label" for="prof-firstName">Vorname</label>
+                  <input type="text" id="prof-firstName" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-lastName">Nachname</label>
+                  <input type="text" id="prof-lastName" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-phone">Telefon / Mobil</label>
+                  <input type="tel" id="prof-phone" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-email">E-Mail</label>
+                  <input type="email" id="prof-email" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-street">Straße &amp; Hausnummer</label>
+                  <input type="text" id="prof-street" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-zipCity">PLZ &amp; Ort</label>
+                  <input type="text" id="prof-zipCity" class="input-field">
+                </div>
+              </div>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-lastName">Nachname</label>
-              <input type="text" id="prof-lastName" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-phone">Telefon / Mobil</label>
-              <input type="tel" id="prof-phone" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-email">E-Mail</label>
-              <input type="email" id="prof-email" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-street">Straße &amp; Hausnummer</label>
-              <input type="text" id="prof-street" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-zipCity">PLZ &amp; Ort</label>
-              <input type="text" id="prof-zipCity" class="input-field">
-            </div>
-          </div>
+          </details>
 
-          <div class="section-label mt-sm">Ausweis-, Flug- &amp; Notfalldaten</div>
-          <div id="prof-id-expiry-warn" class="banner err hidden"></div>
-          <div class="grid-2">
-            <div class="form-group">
-              <label class="form-label" for="prof-idType">Ausweistyp</label>
-              <select id="prof-idType" class="input-field" data-change="prof-expiry-check">
-                <option value="Reisepass">Reisepass</option>
-                <option value="Personalausweis">Personalausweis</option>
-                <option value="Sonstiges">Sonstiges</option>
-              </select>
+          <details class="profile-accordion" id="prof-sec-travel">
+            <summary>
+              <span class="profile-accordion-title">🪪 Ausweis- &amp; Flugdaten</span>
+              <span class="profile-sec-pill" id="prof-sec-travel-status"></span>
+            </summary>
+            <div class="profile-accordion-body">
+              <div id="prof-id-expiry-warn" class="banner err hidden mt-xs"></div>
+              <div class="grid-2 mt-xs">
+                <div class="form-group">
+                  <label class="form-label" for="prof-idType">Ausweistyp</label>
+                  <select id="prof-idType" class="input-field" data-change="prof-expiry-check">
+                    <option value="Reisepass">Reisepass</option>
+                    <option value="Personalausweis">Personalausweis</option>
+                    <option value="Sonstiges">Sonstiges</option>
+                  </select>
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-idNumber">Ausweis-/Passnummer</label>
+                  <input type="text" id="prof-idNumber" class="input-field" autocomplete="off">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-idValidUntil">Gültig bis</label>
+                  <input type="date" id="prof-idValidUntil" class="input-field" data-change="prof-expiry-check">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-birthDate">Geburtsdatum</label>
+                  <input type="date" id="prof-birthDate" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-bookingCode">Persönlicher Buchungscode / PNR</label>
+                  <input type="text" id="prof-bookingCode" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-boardingGroup">Boarding-Gruppe / Tarif</label>
+                  <input type="text" id="prof-boardingGroup" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-seatOutbound">Sitzplatz Hinflug</label>
+                  <input type="text" id="prof-seatOutbound" class="input-field">
+                </div>
+                <div class="form-group">
+                  <label class="form-label" for="prof-seatReturn">Sitzplatz Rückflug</label>
+                  <input type="text" id="prof-seatReturn" class="input-field">
+                </div>
+              </div>
+              <div class="form-group">
+                <label class="form-label" for="prof-baggageNote">Gepäck-Notiz (z. B. Koffer / Rutenrohr)</label>
+                <input type="text" id="prof-baggageNote" class="input-field">
+              </div>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-idNumber">Ausweis-/Passnummer</label>
-              <input type="text" id="prof-idNumber" class="input-field" autocomplete="off">
+          </details>
+
+          <details class="profile-accordion" id="prof-sec-emergency">
+            <summary>
+              <span class="profile-accordion-title">🆘 Notfallkontakt</span>
+              <span class="profile-sec-pill" id="prof-sec-emergency-status"></span>
+            </summary>
+            <div class="profile-accordion-body">
+              <div class="form-group mt-xs" style="margin-bottom:0;">
+                <label class="form-label" for="prof-emergencyContact">Notfallkontakt (Name &amp; Telefon)</label>
+                <input type="text" id="prof-emergencyContact" class="input-field" placeholder="z. B. Maria Mustermann · +49 170 ...">
+              </div>
             </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-idValidUntil">Gültig bis</label>
-              <input type="date" id="prof-idValidUntil" class="input-field" data-change="prof-expiry-check">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-birthDate">Geburtsdatum</label>
-              <input type="date" id="prof-birthDate" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-bookingCode">Persönlicher Buchungscode / PNR</label>
-              <input type="text" id="prof-bookingCode" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-boardingGroup">Boarding-Gruppe / Tarif</label>
-              <input type="text" id="prof-boardingGroup" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-seatOutbound">Sitzplatz Hinflug</label>
-              <input type="text" id="prof-seatOutbound" class="input-field">
-            </div>
-            <div class="form-group">
-              <label class="form-label" for="prof-seatReturn">Sitzplatz Rückflug</label>
-              <input type="text" id="prof-seatReturn" class="input-field">
-            </div>
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="prof-baggageNote">Gepäck-Notiz (z. B. Koffer / Rutenrohr)</label>
-            <input type="text" id="prof-baggageNote" class="input-field">
-          </div>
-          <div class="form-group">
-            <label class="form-label" for="prof-emergencyContact">Notfallkontakt (Name &amp; Telefon)</label>
-            <input type="text" id="prof-emergencyContact" class="input-field" placeholder="z. B. Maria Mustermann · +49 170 ...">
-          </div>
+          </details>
 
           <button type="submit" class="btn btn-primary btn-block">💾 Meine Daten speichern</button>
         </form>
@@ -4373,11 +4546,44 @@
   }
 
   // --- Rendering ---
+  function toggleClientHeaderMenu(forceState = null) {
+    const menu = document.getElementById('client-header-overflow-menu');
+    const btn = document.getElementById('client-header-menu-btn');
+    if (!menu || !btn) return;
+    const next = forceState === null ? !menu.classList.contains('open') : Boolean(forceState);
+    menu.classList.toggle('open', next);
+    btn.setAttribute('aria-expanded', next ? 'true' : 'false');
+  }
+
+  function updateClientSubTabScrollHints() {
+    document.querySelectorAll('.subtab-scroll').forEach(el => {
+      const maxScroll = Math.max(0, el.scrollWidth - el.clientWidth);
+      if (maxScroll <= 3) {
+        el.classList.remove('can-scroll-left', 'can-scroll-right');
+        return;
+      }
+      el.classList.toggle('can-scroll-left', el.scrollLeft > 3);
+      el.classList.toggle('can-scroll-right', el.scrollLeft < maxScroll - 3);
+    });
+  }
+
+  function initClientSubTabScrollHints() {
+    document.querySelectorAll('.subtab-scroll').forEach(el => {
+      if (el.dataset.scrollHintInit === '1') return;
+      el.dataset.scrollHintInit = '1';
+      el.addEventListener('scroll', updateClientSubTabScrollHints, { passive: true });
+    });
+    window.addEventListener('resize', updateClientSubTabScrollHints, { passive: true });
+    requestAnimationFrame(updateClientSubTabScrollHints);
+  }
+
   function applyTheme() {
     const dark = appData.theme === 'dark';
     document.documentElement.setAttribute('data-theme', dark ? 'dark' : 'light');
-    const btn = document.getElementById('btn-theme');
-    if (btn) btn.textContent = dark ? '☀️' : '🌙';
+    const ico = document.getElementById('client-theme-icon');
+    const lbl = document.getElementById('client-theme-label');
+    if (ico) ico.textContent = dark ? '☀️' : '🌙';
+    if (lbl) lbl.textContent = dark ? 'Hellmodus aktivieren' : 'Dunkelmodus aktivieren';
   }
 
   function updateOfflineBadge() {
@@ -7898,6 +8104,30 @@
       }
     }
 
+    // Status-Pills der Profil-Abschnitte aktualisieren
+    const setSecPill = (id, text, tone) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.textContent = text;
+      el.className = 'profile-sec-pill' + (tone ? ' ' + tone : '');
+    };
+    const contactMissing = missingIds.has('prof-email') || missingIds.has('prof-phone');
+    const contactFilled = Boolean((det.firstName || det.lastName || det.phone || det.email));
+    setSecPill('prof-sec-contact-status', contactMissing ? '⚠️ Fehlt' : (contactFilled ? '✓ Gepflegt' : 'Offen'), contactMissing ? 'warn' : (contactFilled ? 'ok' : ''));
+
+    const idWarnEl = document.getElementById('prof-id-expiry-warn');
+    const hasIdWarn = Boolean(idWarnEl && !idWarnEl.classList.contains('hidden'));
+    const travelMissing = missingIds.has('prof-idNumber') || missingIds.has('prof-idValidUntil');
+    const travelFilled = Boolean(trv.idNumber || trv.bookingCode || trv.seatOutbound || trv.baggageNote);
+    setSecPill('prof-sec-travel-status', hasIdWarn ? '⚠️ Prüfen' : (travelMissing ? '⚠️ Fehlt' : (travelFilled ? '✓ Gepflegt' : 'Optional')), (hasIdWarn || travelMissing) ? 'warn' : (travelFilled ? 'ok' : ''));
+    if (hasIdWarn) {
+      const secTravel = document.getElementById('prof-sec-travel');
+      if (secTravel) secTravel.open = true;
+    }
+
+    const hasEmerg = Boolean(String(trv.emergencyContact || '').trim());
+    setSecPill('prof-sec-emergency-status', hasEmerg ? '✓ Hinterlegt' : 'Optional', hasEmerg ? 'ok' : '');
+
     const pBadge = document.getElementById('profile-sync-badge');
     const dp = appData.localDraft?.profile;
     if (dp && (!dp.submittedAt || dp.updatedAt > dp.submittedAt)) {
@@ -8500,16 +8730,24 @@
     if (tab === 'emergency') {
       prewarmEmergencyGpsIfGranted();
     }
+    requestAnimationFrame(updateClientSubTabScrollHints);
   }
 
   document.addEventListener('click', async (e) => {
     const backdrop = e.target.dataset?.backdrop;
     if (backdrop) { closeModal(backdrop); return; }
+    if (!e.target.closest('.header-menu-wrap')) {
+      toggleClientHeaderMenu(false);
+    }
     const btn = e.target.closest('[data-action]');
     if (!btn) return;
     const action = btn.dataset.action;
+    if (action !== 'toggle-client-header-menu' && btn.closest('#client-header-overflow-menu')) {
+      toggleClientHeaderMenu(false);
+    }
 
     switch (action) {
+      case 'toggle-client-header-menu': toggleClientHeaderMenu(); break;
       case 'switch-tab': switchTab(btn.dataset.tab); break;
       case 'goto-missing-profile': {
         switchTab('profile');
@@ -8518,6 +8756,8 @@
         setTimeout(() => {
           const el = document.getElementById(firstId);
           if (el) {
+            const det = el.closest('details');
+            if (det) det.open = true;
             try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
             try { el.focus(); } catch (_) {}
           }
@@ -8529,6 +8769,8 @@
         setTimeout(() => {
           const el = document.getElementById('prof-emergencyContact');
           if (el) {
+            const det = el.closest('details');
+            if (det) det.open = true;
             try { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); } catch (_) {}
             try { el.focus(); } catch (_) {}
           }
@@ -8564,6 +8806,7 @@
         ui.tripSubTab = btn.dataset.sub;
         renderTripTab(getEffectiveState(), appData.identity);
         try { btn.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' }); } catch (_) {}
+        requestAnimationFrame(updateClientSubTabScrollHints);
         break;
       case 'toggle-theme': appData.theme = appData.theme === 'dark' ? 'light' : 'dark'; saveAppData(); applyTheme(); break;
       case 'apply-app-update':
@@ -9009,6 +9252,7 @@
 
   document.addEventListener('keydown', (e) => {
     if (e.key !== 'Escape') return;
+    toggleClientHeaderMenu(false);
     const openModals = Array.from(document.querySelectorAll('.modal-overlay.open[data-backdrop]'));
     const topModal = openModals[openModals.length - 1];
     if (topModal?.dataset?.backdrop) closeModal(topModal.dataset.backdrop);
@@ -9235,6 +9479,7 @@
     if (typeof appData.lastSeenLogIso !== 'string') appData.lastSeenLogIso = '';
     if (!appData.processedRejectionIds || typeof appData.processedRejectionIds !== 'object') appData.processedRejectionIds = {};
 
+    initClientSubTabScrollHints();
     renderAll();
 
     // Eventuell bereits über Android-Teilen eingegangene Belege verarbeiten

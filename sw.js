@@ -1,5 +1,5 @@
 // ReiseCockpit Angelreisen – Teilnehmer Web-App Service Worker (iPhone / Safari / Browser)
-const CACHE_NAME = 'reisecockpit-client-pwa-20261212160114';
+const CACHE_NAME = 'reisecockpit-client-pwa-20261217200755';
 
 const APP_SHELL = [
   './',
